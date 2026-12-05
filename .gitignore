@@ -35,3 +35,6 @@ derby.log
 
 # Logs
 *.log
+
+# Local Maven repository used by Jenkins builds
+.mvn-repo/
