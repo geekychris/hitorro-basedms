@@ -36,7 +36,14 @@ class QueryPathGuardTest {
                     "PasswordMigration.java", "schema/data migration on a system session"),
             "createSQLQuery", Map.of(
                     "DMSSession.java", "defines it (checks for a system session)",
-                    "DumpWorkflowTranscodeQueue.java", "operator debug command, lists guids on a system session"));
+                    "DumpWorkflowTranscodeQueue.java", "operator debug command, lists guids on a system session"),
+            // a system session is full access: only these internal, non-request code paths may open one
+            "getSystemSession", Map.of(
+                    "DMSSessionFactory.java", "defines it",
+                    "ApiTokenCommand.java", "command line token administration",
+                    "DumpWorkflowTranscodeQueue.java", "operator debug command",
+                    "JDBCUtils.java", "internal JDBC helper",
+                    "PasswordMigration.java", "schema/data migration"));
 
     /** deprecated since 5.0.0: the constraint is pasted into the query text */
     private static final List<Pattern> DEPRECATED = List.of(
@@ -47,7 +54,8 @@ class QueryPathGuardTest {
 
     private static String code(Path p) throws IOException {
         // comments may mention the names
-        return Files.readString(p).replaceAll("(?s)/\\*.*?\\*/", " ").replaceAll("(?m)//.*$", " ");
+        return Files.readString(p).replaceAll("(?s)/\\*.*?\\*/", " ").replaceAll("(?m)//.*$", " ")
+                .replaceAll("\"(\\\\.|[^\"\\\\\n])*\"", "\"\"");
     }
 
     private static List<Path> javaFiles(Path root) throws IOException {

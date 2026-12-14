@@ -63,6 +63,11 @@ every query including joins and subqueries and is the recommended follow-up, tog
   post-filter, so a row is never returned, but an aggregate over a joined entity (`count`) or a subquery in a
   `where` condition can still observe rows the principal cannot read.
 - Post-filtering happens after paging: a page can be shorter than requested. The root predicate keeps this to joins.
+- Result methods other than `list`, `stream` and the single-result family (for example `getResultCount`) are not
+  filtered by the post-filter; the root predicate still applies to them.
+- `DMSSessionFactory.getSystemSession()` is public (the library has no module boundary) and gives full access.
+  `QueryPathGuardTest` keeps an allow-list of the files in `src/main/java` that may call it; adding a caller needs a
+  reviewed entry with the reason.
 - Callers that need raw SQL must switch to a system session (breaking change, hence 5.0.0).
 
 ## Consequences
@@ -72,3 +77,14 @@ every query including joins and subqueries and is the recommended follow-up, tog
 - `filtered(...)` and `bindSecurity(...)` are deprecated: `createQuery` does both.
 - Other consumers of `hitorro-basedms` (outside `hitorro-spring-boot`, which only calls `createQuery(String)`) must
   be checked for `doJdbcWork`, `createSQLQuery` and `ApiToken` use before they upgrade.
+
+## Release notes (5.0.0)
+
+- **Breaking at runtime:** `doJdbcWork` and `createSQLQuery` throw `SecurityException` unless the session comes from
+  `DMSSessionFactory.getSystemSession()`, also when security is off. Switch such callers to a system session.
+- `createQuery(...)` is realm-filtered when security is on; non-admin set-operation or unanalysable HQL throws.
+  `createUnsecuredQuery` is internal-only. With security off nothing changes.
+- `ApiToken.findByRawToken` / `findByPrefix` need a system session; `ApiToken.forUser` needs the owner, an
+  administrator or a system session.
+- `getObjects(Class, String, ...)`, `getObject(Class, String, ...)`, `getSingleObject(Class, String, ...)`, `filtered`
+  and `bindSecurity` are deprecated: use `findAll` / `findOne` / `findFirst` with named parameters.
