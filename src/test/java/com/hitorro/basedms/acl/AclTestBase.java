@@ -155,6 +155,62 @@ public abstract class AclTestBase extends DbMatrixTest {
         return v;
     }
 
+    // ---- version trees, built the way an application does: one session per step, source loaded by guid
+
+    /** A new root document (system, security model off) committed; its guid. */
+    protected String newRoot(String title) {
+        DMSSession s = system();
+        Document d = SecurityTestSupport.document(title);
+        s.persist(d);
+        s.commit();
+        return d.getGuid();
+    }
+
+    protected String newMinor(String sourceGuid) throws Exception {
+        return newVersionOf(sourceGuid, 'n');
+    }
+
+    protected String newMajor(String sourceGuid) throws Exception {
+        return newVersionOf(sourceGuid, 'j');
+    }
+
+    protected String newBranch(String sourceGuid) throws Exception {
+        return newVersionOf(sourceGuid, 'b');
+    }
+
+    protected String newBranchTakingCurrent(String sourceGuid) throws Exception {
+        return newVersionOf(sourceGuid, 'c');
+    }
+
+    private String newVersionOf(String guid, char kind) throws Exception {
+        DMSSession s = system();
+        VersionableObject src = (VersionableObject) s.getObjectFromGuid(guid);
+        VersionableObject v = switch (kind) {
+            case 'n' -> src.createMinorVersion();
+            case 'j' -> src.createMajorVersion();
+            case 'c' -> src.createBranchVersion(s, true);
+            default -> src.createBranchVersion(s, false);
+        };
+        v.setGuid(SecurityTestSupport.typeCode(v.getClass()) + ":" + UUID.randomUUID());
+        s.persist(v);
+        s.commit();
+        return v.getGuid();
+    }
+
+    protected VersionableObject load(String guid) {
+        return (VersionableObject) system().getObjectFromGuid(guid);
+    }
+
+    protected String labelOf(String guid) {
+        return load(guid).getVersionLabel();
+    }
+
+    /** The guid of the version that has the label (CURRENT, LATEST, or a symbolic one), as the system sees it. */
+    protected String labelled(String rootGuid, String label) {
+        VersionableObject v = com.hitorro.basedms.security.LabelService.findByLabel(system(), rootGuid, label);
+        return v == null ? null : v.getGuid();
+    }
+
     protected static VersionableObject reload(DMSSession s, VersionableObject v) {
         return (VersionableObject) s.getObjectFromGuid(v.getGuid());
     }

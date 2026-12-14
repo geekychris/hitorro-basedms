@@ -467,11 +467,29 @@ public class VersionableObject extends GuidBaseType implements com.hitorro.util.
      * @param takeCurrent whether the new branch version takes the CURRENT label when it is persisted
      */
     public VersionableObject createBranchVersion(boolean takeCurrent) throws com.hitorro.basedms.SystemVersionException {
+        return createBranchVersion(getSession() instanceof com.hitorro.basedms.session.DMSSession ds ? ds : null, takeCurrent);
+    }
+
+    /**
+     * Start a branch, numbering it against the branches that already exist (read through {@code session}, with a row
+     * lock on this version so two callers get different numbers). Prefer this form: a version only knows its session
+     * when the session caches objects.
+     *
+     * @param session the session this version is loaded in; may be null for a version nobody has stored yet
+     */
+    public VersionableObject createBranchVersion(com.hitorro.basedms.session.DMSSession session, boolean takeCurrent)
+            throws com.hitorro.basedms.SystemVersionException {
         List<String> siblings = new ArrayList<>();
-        com.hitorro.util.typesystem.BaseSession bs = getSession();
-        if (bs instanceof com.hitorro.basedms.session.DMSSession ds && getId() != null) {
+        boolean pointerTakenInDatabase = false;
+        if (session != null && getId() != null) {
+            com.hitorro.basedms.session.DMSSession ds = session;
             // serialise concurrent branch creation on this version, so two callers get different numbers
             ds.lockForUpdate(this);
+            // another caller may have made the first branch while we waited for the lock: leave the pointer alone then
+            // (an unchanged row is not written, so we do not collide with their update)
+            pointerTakenInDatabase = ds.withoutAccessFilter(() -> ds.createUnsecuredQuery(
+                    "select v.branchVersion.id from VersionableObject v where v.id = :id", Long.class)
+                    .setParameter("id", getId()).uniqueResult()) != null;
             for (VersionableObject c : com.hitorro.basedms.VersionTree.branchChildren(ds, this)) {
                 siblings.add(c.getVersionLabel());
             }
@@ -487,7 +505,7 @@ public class VersionableObject extends GuidBaseType implements com.hitorro.util.
         newObject.setCanonicalGuid(this.getCanonicalGuid());
         newObject.setCanonical(this.getCanonical());
         newObject.takeCurrentOnPersist = takeCurrent;
-        if (branchVersion == null) {
+        if (branchVersion == null && !pointerTakenInDatabase) {
             branchVersion = newObject;   // the compatibility pointer names the first branch only
         }
         newObject.setVersionLabel(com.hitorro.basedms.BranchLabels.next(this.getVersionLabel(), siblings));
@@ -973,15 +991,26 @@ public class VersionableObject extends GuidBaseType implements com.hitorro.util.
     }
 
     public boolean visitVersionTree(com.hitorro.basedms.VersionableObjectVisitor visitor) {
+        return visitVersionTree(getSession() instanceof com.hitorro.basedms.session.DMSSession ds ? ds : null, visitor);
+    }
+
+    /**
+     * Visit every version of the tree once: this version's tree, depth first (a version, its next versions, then each
+     * branch in label order). The visitor returns false to stop.
+     *
+     * @param session the session this version is loaded in, needed to find the branches of more than the first one
+     * @return true if the whole tree was visited, false if the visitor stopped it
+     */
+    public boolean visitVersionTree(com.hitorro.basedms.session.DMSSession session, com.hitorro.basedms.VersionableObjectVisitor visitor) {
         // root version if (this.m != null)
         if (StringUtil.nullOrEmptyOrBlankString(canonicalGuid)) {
-            return visitVersionTreeAux(visitor);
+            return visitVersionTreeAux(session, visitor);
         } else {
             VersionableObject root = this.getCanonical();
             if (root == null) {
                 return false;
             }
-            return root.visitVersionTreeAux(visitor);
+            return root.visitVersionTreeAux(session, visitor);
         }
     }
 
@@ -991,22 +1020,21 @@ public class VersionableObject extends GuidBaseType implements com.hitorro.util.
      *
      * @return true if the whole tree was visited, false if the visitor stopped it
      */
-    protected boolean visitVersionTreeAux(com.hitorro.basedms.VersionableObjectVisitor visitor) {
+    protected boolean visitVersionTreeAux(com.hitorro.basedms.session.DMSSession ds, com.hitorro.basedms.VersionableObjectVisitor visitor) {
         List<VersionableObject> branches = new ArrayList<>();
         // branch children are collected before the visitor can change the tree; the walk follows nextVersion
-        com.hitorro.util.typesystem.BaseSession bs = getSession();
         for (VersionableObject v = this; v != null; v = v.nextVersion) {
             if (!visitor.visit(v)) {
                 return false;
             }
-            if (bs instanceof com.hitorro.basedms.session.DMSSession ds && v.getId() != null) {
+            if (ds != null && v.getId() != null) {
                 branches.addAll(com.hitorro.basedms.VersionTree.branchChildren(ds, v));
             } else if (v.branchVersion != null) {
                 branches.add(v.branchVersion);
             }
         }
         for (VersionableObject b : branches) {
-            if (!b.visitVersionTreeAux(visitor)) {
+            if (!b.visitVersionTreeAux(ds, visitor)) {
                 return false;
             }
         }
