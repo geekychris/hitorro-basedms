@@ -164,7 +164,8 @@ public class Post extends Document {
      * @return the Post, which will be null if not found
      */
     public static Post getPostByTitle(DMSSession session, long rssid, String title) {
-        Query qq = session.createQuery(PostByTitle);
+        Query qq = session.createQuery(session.filtered(PostByTitle, "bentry"));
+        session.bindSecurity(qq);
         Post bl = null;
         qq.setParameter("rssid", rssid);
         qq.setParameter("title", title);
@@ -185,7 +186,9 @@ public class Post extends Document {
      */
     public static Post getPostByMoreLink(BaseSession session, String link) {
         Post post = null;
-        Query qq = ((DMSSession) session).createQuery(PostByLink);
+        DMSSession dms = (DMSSession) session;
+        Query qq = dms.createQuery(dms.filtered(PostByLink, "bentry"));
+        dms.bindSecurity(qq);
         String moreLink = URLUtil.cleanupUrl(link);
         long fp = calculateIdentityHash(moreLink);
         qq.setParameter("hash", fp);
@@ -207,7 +210,8 @@ public class Post extends Document {
      * @return the post, or null if not found
      */
     public static Post getPostByMoreLink(DMSSession session, long forumid, String moreLink) {
-        Query qq = session.createQuery(PostByIdentityHashForum);
+        Query qq = session.createQuery(session.filtered(PostByIdentityHashForum, "bentry"));
+        session.bindSecurity(qq);
         Post bl = null;
         qq.setParameter("forumid", forumid);
         moreLink = URLUtil.cleanupUrl(moreLink);

@@ -28,4 +28,8 @@ public class DMSRealmSecurityModel extends DMSSecurityModel {
     public boolean isEnabled() {
         return true;
     }
+
+    public com.hitorro.basedms.security.SecurityService getSecurityService() {
+        return com.hitorro.basedms.security.RealmSecurityService.INSTANCE;
+    }
 }

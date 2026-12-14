@@ -41,12 +41,16 @@ public class DMSQueryIterator<T> implements Iterator<T> {
     public DMSQueryIterator(Query q, DMSSession session) {
         m_query = q;
         m_session = session;
-        guidIter = m_query.stream().iterator();
+        // the guids are read up front: each object is fetched after a rollback, which closes a streaming result set
+        guidIter = m_query.list().iterator();
         m_curr = getAux();
     }
 
     public boolean hasNext() {
-        m_curr = getAux();
+        // the element fetched by the constructor or an earlier hasNext() is kept until next() hands it out
+        if (m_curr == null) {
+            m_curr = getAux();
+        }
         return m_curr != null;
     }
 
@@ -61,11 +65,19 @@ public class DMSQueryIterator<T> implements Iterator<T> {
     }
 
     private T getAux() {
-        if (guidIter.hasNext()) {
+        boolean secure = m_session.getSecurityModel().isEnabled();
+        // With security on, rows whose object the principal may not read are skipped, not the end of the data.
+        // With it off the behaviour is unchanged: the first row decides.
+        while (guidIter.hasNext()) {
             String guid = guidIter.next();
             m_session.rollback();
             if (!StringUtil.nullOrEmptyString(guid)) {
-                return (T) m_session.getHTSerializableFromGUID(guid);
+                T o = (T) m_session.getHTSerializableFromGUID(guid);
+                if (!secure || (o != null && m_session.canRead(o))) {
+                    return o;
+                }
+            } else if (!secure) {
+                return null;
             }
         }
         return null;

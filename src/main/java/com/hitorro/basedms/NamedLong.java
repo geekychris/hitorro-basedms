@@ -72,7 +72,7 @@ public class NamedLong {
     public void delete() {
         BaseSession session = BaseSessionFactory.getFactory().getSession();
         try {
-            Object o = session.getSingleObject(NamedLongEntry.class, Fmt.S("where name='%s'", name));
+            Object o = firstEntry(session, name);
             if (o != null) {
                 session.delete(o);
                 session.commit();
@@ -179,9 +179,16 @@ public class NamedLong {
     }
 
 
+    /** The entry for a name, looked up with a bound parameter. */
+    private static Object firstEntry(BaseSession session, String name) {
+        java.util.List<Object> found = new java.util.ArrayList<>();
+        session.getObjects(NamedLongEntry.class, "where name = :a", found, name);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
     private NamedLongEntry retrieve(BaseSession session) {
         try {
-            NamedLongEntry entry = (NamedLongEntry) session.getSingleObject(NamedLongEntry.class, Fmt.S(" where name='%s'", name));
+            NamedLongEntry entry = (NamedLongEntry) firstEntry(session, name);
             if (entry == null) {
                 return null;
             }

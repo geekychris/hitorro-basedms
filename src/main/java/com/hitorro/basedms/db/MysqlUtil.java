@@ -43,8 +43,31 @@ public class MysqlUtil {
     protected static SimpleDateFormat DATE_FORMAT_DISPLAY = new SimpleDateFormat(DATE_FORMAT_DISPLAY_STRING);
 
 
+    private static final java.util.regex.Pattern DATE_TEXT =
+            java.util.regex.Pattern.compile("[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}( [0-9]{2}:[0-9]{2}:[0-9]{2})?");
+    private static final java.util.Set<String> PERIODS = java.util.Set.of(PERIOD_INTERVAL_HOUR, PERIOD_INTERVAL_DAY,
+            PERIOD_INTERVAL_WEEK, PERIOD_INTERVAL_MONTH, PERIOD_INTERVAL_QUARTER, PERIOD_INTERVAL_YEAR);
+
+    /**
+     * These helpers return SQL text, so what goes into it is checked: a date must look like a date and a period must be
+     * one of the PERIOD_INTERVAL_ constants. Anything else is rejected, not quoted.
+     */
+    private static String checkedDate(String d) {
+        if (d == null || !DATE_TEXT.matcher(d).matches()) {
+            throw new IllegalArgumentException("not a date: " + d);
+        }
+        return d;
+    }
+
+    private static String checkedPeriod(String p) {
+        if (p == null || !PERIODS.contains(p.toUpperCase(java.util.Locale.ROOT))) {
+            throw new IllegalArgumentException("not a period: " + p);
+        }
+        return p.toUpperCase(java.util.Locale.ROOT);
+    }
+
     public static final String toTimestamp(String date) {
-        return " unix_timestamp('" + date + "') ";
+        return " unix_timestamp('" + checkedDate(date) + "') ";
     }
 
     public static final String toDateIntervalTimestamp(Calendar dateFrom, String periodType, int periodFrame) {
@@ -63,11 +86,11 @@ public class MysqlUtil {
      * @return MySQL SQL statement to add a time period to the specified date
      */
     public static final String toDateInterval(String strDateFrom, String periodType, int periodFrame) {
-        return " DATE_ADD('" + strDateFrom + "', INTERVAL " + periodFrame + " " + periodType + ") ";
+        return " DATE_ADD('" + checkedDate(strDateFrom) + "', INTERVAL " + periodFrame + " " + checkedPeriod(periodType) + ") ";
     }
 
     public static final String toDateInterval(Calendar dateFrom, String periodType, int periodFrame) {
-        return " DATE_ADD('" + formatCalendar(dateFrom) + "', INTERVAL " + periodFrame + " " + periodType + ") ";
+        return " DATE_ADD('" + formatCalendar(dateFrom) + "', INTERVAL " + periodFrame + " " + checkedPeriod(periodType) + ") ";
     }
 
 
@@ -101,7 +124,7 @@ public class MysqlUtil {
      * @return Date of Saturday for week containing the specified date
      */
     public static final String getFirstDayOfWeek(String date) {
-        return "DATE_SUB('" + date + "', INTERVAL DATE_FORMAT('" + date + "', '%w') + 1 DAY)";
+        return "DATE_SUB('" + checkedDate(date) + "', INTERVAL DATE_FORMAT('" + checkedDate(date) + "', '%w') + 1 DAY)";
     }
 
 

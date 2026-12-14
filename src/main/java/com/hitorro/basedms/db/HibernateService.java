@@ -128,7 +128,24 @@ public class   HibernateService {
             m_statistics.setStatisticsEnabled(true);
         }
         s_isInitialized = true;
-        return validatePersistedTypes();
+        String validation = validatePersistedTypes();
+        if (StringUtil.nullOrEmptyString(validation)) {
+            migratePasswords();
+        }
+        return validation;
+    }
+
+    /**
+     * Hash any plaintext user passwords left from before 4.1.0 into passwordHash (the plaintext column is kept, so a
+     * rollback to 4.0.0 still works), and erase the plaintext only if dms.security.erasePlaintextPasswords=true. See
+     * PasswordMigration. A failure must not stop the service; the run is repeated at the next start.
+     */
+    private void migratePasswords() {
+        try {
+            PasswordMigration.runAtStartup(PasswordMigration.eraseRequested());
+        } catch (RuntimeException e) {
+            com.hitorro.util.typesystem.Log.typemanager.error("Password migration did not run: %s", e.getMessage());
+        }
     }
 
     public boolean ensureSessionFactory(String key) throws PropaccessError {

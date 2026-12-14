@@ -22,8 +22,23 @@
 package com.hitorro.basedms.session;
 
 
+import com.hitorro.basedms.security.OpenSecurityService;
+import com.hitorro.basedms.security.RealmSecurityService;
+import com.hitorro.basedms.security.SecurityService;
+
 public abstract class DMSSecurityModel {
+    /**
+     * The switch: when false (the default) no access checks run anywhere, so existing apps behave as before.
+     */
     public boolean isEnabled() {
         return false;
+    }
+
+    /**
+     * The service every read and write path asks. A model that is enabled gets the realm rules unless it supplies
+     * its own; a disabled one gets the open service.
+     */
+    public SecurityService getSecurityService() {
+        return isEnabled() ? RealmSecurityService.INSTANCE : OpenSecurityService.INSTANCE;
     }
 }

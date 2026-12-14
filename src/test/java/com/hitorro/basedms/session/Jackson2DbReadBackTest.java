@@ -85,6 +85,37 @@ class Jackson2DbReadBackTest {
         return m;
     }
 
+    /**
+     * How far this database's large-object ids are from the golden file's. PostgreSQL stores a blob column as the id of
+     * a large object, allocated from the same counter as catalog objects, so any schema change (a new table or index)
+     * moves every id. The rows are compared with the golden ids moved by this much; their order and spacing must still
+     * match. 0 on databases that store the bytes in the row.
+     */
+    protected long largeObjectShift(Connection c, Map<String, String> goldenRows) throws Exception {
+        return 0;
+    }
+
+    /** The golden rows, with the large-object ids moved to where this database allocated them. */
+    private Map<String, String> goldenRows() throws Exception {
+        Map<String, String> g = golden("rows");
+        long shift;
+        try (Connection c = DriverManager.getConnection(url(), user(), password())) {
+            shift = largeObjectShift(c, g);
+        }
+        if (shift != 0) {
+            g.replaceAll((k, v) -> k.endsWith(".blobcontent") && v.startsWith("J:")
+                    ? "J:" + (Long.parseLong(v.substring(2)) + shift) : v);
+        }
+        return g;
+    }
+
+    /** The smallest large-object id among the golden blob columns, or -1 if none. */
+    protected static long firstGoldenLargeObject(Map<String, String> goldenRows) {
+        return goldenRows.entrySet().stream()
+                .filter(e -> e.getKey().endsWith(".blobcontent") && e.getValue().startsWith("J:"))
+                .mapToLong(e -> Long.parseLong(e.getValue().substring(2))).min().orElse(-1);
+    }
+
     private static void assertSame(Map<String, String> expected, Map<String, String> actual) {
         for (Map.Entry<String, String> e : expected.entrySet()) {
             assertEquals(e.getValue(), actual.get(e.getKey()), e.getKey());
@@ -97,7 +128,7 @@ class Jackson2DbReadBackTest {
     void writesTheRowsThat312Wrote() throws Exception {
         BasedmsDbGolden.write();
         Map<String, String> expected = new TreeMap<>();
-        for (Map.Entry<String, String> e : golden("rows").entrySet()) {
+        for (Map.Entry<String, String> e : goldenRows().entrySet()) {
             String col = e.getKey().substring(e.getKey().lastIndexOf('.') + 1);
             boolean clock = BasedmsDbGolden.CLOCK_COLUMNS.contains(col) && e.getValue().startsWith("T:");
             expected.put(e.getKey(), clock ? "T:<clock>" : e.getValue());
@@ -112,8 +143,9 @@ class Jackson2DbReadBackTest {
     void readsTheRowsThat312Wrote() throws Exception {
         try (Connection c = DriverManager.getConnection(url(), user(), password())) {
             BasedmsDbGolden.wipe(c);
-            BasedmsDbGolden.insertRows(c, golden("rows"));
-            assertSame(golden("rows"), BasedmsDbGolden.dumpRows(c, false));
+            Map<String, String> rows = goldenRows();
+            BasedmsDbGolden.insertRows(c, rows);
+            assertSame(rows, BasedmsDbGolden.dumpRows(c, false));
         }
         assertSame(golden("read"), BasedmsDbGolden.readBack());
     }

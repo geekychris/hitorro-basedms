@@ -26,6 +26,9 @@ import com.hitorro.base.objects.Document;
 import com.hitorro.base.objects.VersionableObject;
 import com.hitorro.base.typesystem.accessors.GuidAccessor;
 import com.hitorro.base.typesystem.listeners.HTHibernateOnSaveListener;
+import com.hitorro.basedms.exceptions.AccessDeniedException;
+import com.hitorro.basedms.security.DMSPrincipal;
+import com.hitorro.basedms.security.SecurityService;
 import com.hitorro.basedms.db.HibernateService;
 import com.hitorro.basedms.db.HibernateUtil;
 import com.hitorro.util.core.Console;
@@ -87,6 +90,8 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
     private String userName = "system";
     private String realm = null;
     private DMSSecurityModel securityModel = DMSOpenSecurityModel.m;
+    // who this session acts for; anonymous until a caller sets one. Only consulted when securityModel.isEnabled().
+    private DMSPrincipal principal = DMSPrincipal.ANONYMOUS;
     private DMSSessionInterceptor m_interceptor = new DMSSessionInterceptor(this);
     /**
      * Hibernate 7 removed Session.update/saveOrUpdate, which re-attached a detached instance.
@@ -218,10 +223,163 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
             this.realm = null;
         }
         this.securityModel = secModel;
+        // the principal of a setUser caller: its user and realm, no roles
+        this.principal = StringUtil.nullOrEmptyString(name)
+                ? DMSPrincipal.ANONYMOUS
+                : new DMSPrincipal(name, name, Set.of(), this.realm);
+    }
+
+    /**
+     * Set who this session acts for. The caller (a web filter, a command) decides; the session never looks one up.
+     * With security enabled a session with no principal is anonymous and is denied.
+     */
+    public void setPrincipal(DMSPrincipal p) {
+        this.principal = p == null ? DMSPrincipal.ANONYMOUS : p;
+        this.realm = this.principal.realm();
+        if (!this.principal.isAnonymous()) {
+            this.userName = this.principal.userName() != null ? this.principal.userName() : this.principal.subject();
+            this.effectiveuserName = this.userName;
+        }
+    }
+
+    public DMSPrincipal getPrincipal() {
+        return principal;
+    }
+
+    /**
+     * Turn access checks on (a security model that is enabled) or off (the default).
+     */
+    public void setSecurityModel(DMSSecurityModel model) {
+        this.securityModel = model == null ? DMSOpenSecurityModel.m : model;
+    }
+
+    /**
+     * The service all access decisions go through (the open one when security is off).
+     */
+    public SecurityService getSecurityService() {
+        return securityModel.getSecurityService();
     }
 
     public String getRealm() {
         return realm;
+    }
+
+    private boolean securityOn() {
+        return securityModel.isEnabled();
+    }
+
+    /**
+     * May the current principal read this object? Always true when security is off. A {@link Content} is judged by
+     * its owner.
+     */
+    public boolean canRead(Object o) {
+        if (!securityOn() || o == null) {
+            return true;
+        }
+        if (o instanceof HibernateProxy hp) {
+            o = hp.getHibernateLazyInitializer().getImplementation();
+        }
+        if (o instanceof Content c) {
+            return canReadContent(c);
+        }
+        return getSecurityService().canRead(principal, o);
+    }
+
+    public boolean canWrite(Object o) {
+        if (!securityOn() || o == null) {
+            return true;
+        }
+        if (o instanceof Content c) {
+            return contentWritable(c);
+        }
+        return getSecurityService().canWrite(principal, o);
+    }
+
+    public boolean canDelete(Object o) {
+        if (!securityOn() || o == null) {
+            return true;
+        }
+        if (o instanceof Content c) {
+            return contentWritable(c);
+        }
+        return getSecurityService().canDelete(principal, o);
+    }
+
+    /**
+     * A content that is not stored yet belongs to whoever is creating it; a stored one follows its owner.
+     */
+    private boolean contentWritable(Content c) {
+        if (principal.isAnonymous()) {
+            return false;
+        }
+        return c.getId() == null || canReadContent(c);
+    }
+
+    /**
+     * May the current principal read this content? It is judged by the object(s) that own it (a rendition by the
+     * owner of its original); a content nobody owns is admin-only.
+     */
+    public boolean canReadContent(Content c) {
+        if (!securityOn() || c == null) {
+            return true;
+        }
+        SecurityService svc = getSecurityService();
+        if (principal.isAdmin() && !principal.isAnonymous()) {
+            return true;
+        }
+        Content root = c;
+        int guard = 0;
+        while (root.getParentRendition() != null && guard++ < 16) {
+            root = root.getParentRendition();
+        }
+        List<VersionableObject> owners = root.getId() == null ? List.of() : ownersOf(root.getId());
+        if (owners.isEmpty()) {
+            return svc.canRead(principal, c, null);
+        }
+        for (VersionableObject owner : owners) {
+            if (svc.canRead(principal, c, owner)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private List<VersionableObject> ownersOf(Long contentId) {
+        ensureSession();
+        return m_session.createQuery("select vo from VersionableObject vo join vo.contents c where c.id = :id",
+                VersionableObject.class).setParameter("id", contentId).list();
+    }
+
+    /**
+     * Open the bytes of a content for reading, after the access check. Use this instead of
+     * {@code Content.getContent()} wherever the caller is not the DMS itself.
+     *
+     * @throws AccessDeniedException if security is on and the principal may not read the content
+     */
+    public InputStream openContent(Content c) throws java.io.IOException, com.hitorro.util.io.StoreException {
+        if (!canReadContent(c)) {
+            throw new AccessDeniedException("content not readable");
+        }
+        return c.getContent();
+    }
+
+    /**
+     * Returns the object if the principal may read it, else null.
+     */
+    public <T> T readable(T o) {
+        return canRead(o) ? o : null;
+    }
+
+    private void checkWrite(Object o) {
+        if (!canWrite(o)) {
+            throw new AccessDeniedException("write not permitted");
+        }
+    }
+
+    private void checkDelete(Object o) {
+        if (!canDelete(o)) {
+            throw new AccessDeniedException("delete not permitted");
+        }
     }
 
     public String getUser() {
@@ -327,6 +485,9 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
             vo.setEffectiveUser(this.getEffectiveUser());
             vo.setCreator(this.getUser());
         }
+        if (securityOn() && o instanceof VersionableObject && principal.isAnonymous()) {
+            throw new AccessDeniedException("write not permitted");
+        }
         addToCache(o);
         m_session.persist(o);
     }
@@ -334,6 +495,7 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
     public void update(Object o) {
         Log.dmssession.debug("Updating (session: %s) %s", currentSessionId, o);
         ensureSession();
+        checkWrite(o);
         if (!m_session.contains(o) && isTransient(o)) {
             // Session.update() refused transient instances too
             throw new TransientObjectException("update() called on a transient instance: " + o);
@@ -351,6 +513,7 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
 
     public void saveOrUpdate(Object o) {
         Log.dmssession.debug("Save Or Update (session: %s) %s", currentSessionId, o);
+        checkWrite(o);
         addToCache(o);
         saveOrUpdateAux(o);
     }
@@ -412,9 +575,55 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
     public Iterator getIteratorFromQueryArgs(String query, Object... vals) {
         Query q = getQuery(query, vals);
         if (q != null) {
-            return q.stream().iterator();
+            return readFiltered(q.stream().iterator());
         }
         return null;
+    }
+
+    /**
+     * With security on, drop the rows the principal may not read. A row is dropped if it is, or contains, an object
+     * or content that is denied. This is the second layer behind the predicates the service puts in the queries we
+     * build: it also covers HQL written by callers.
+     */
+    private Iterator readFiltered(Iterator source) {
+        if (!securityOn() || source == null) {
+            return source;
+        }
+        return new Iterator() {
+            private Object nextRow;
+            private boolean ready;
+
+            public boolean hasNext() {
+                while (!ready && source.hasNext()) {
+                    Object row = source.next();
+                    if (rowReadable(row)) {
+                        nextRow = row;
+                        ready = true;
+                    }
+                }
+                return ready;
+            }
+
+            public Object next() {
+                if (!hasNext()) {
+                    throw new NoSuchElementException();
+                }
+                ready = false;
+                return nextRow;
+            }
+        };
+    }
+
+    private boolean rowReadable(Object row) {
+        if (row instanceof Object[] cols) {
+            for (Object c : cols) {
+                if (!canRead(c)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        return canRead(row);
     }
 
     public Query getQuery(String query, Object... vals) {
@@ -426,6 +635,10 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
                     char c = (char) ((int) 'a' + indx++);
                     q.setParameter(String.valueOf(c), obj);
                 }
+            }
+            if (securityOn()) {
+                // a no-op unless the query came through filtered()
+                getSecurityService().bind(q, principal);
             }
             return q;
         }
@@ -534,6 +747,7 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
 
     public void delete(Object o) {
         ensureSession();
+        checkDelete(o);
         Object target = o;
         if (!m_session.contains(o) && !isTransient(o)) {
             // Session.delete() accepted detached instances; remove() needs a managed one
@@ -557,7 +771,8 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
     public com.hitorro.util.typesystem.HTSerializable getObjectFromHash(long linkHash, boolean ensureNotProxy) {
         ensureSession();
 
-        com.hitorro.util.typesystem.HTSerializable pts = (com.hitorro.util.typesystem.HTSerializable) getObject(SOByIdentityHash, true, true, linkHash);
+        com.hitorro.util.typesystem.HTSerializable pts = (com.hitorro.util.typesystem.HTSerializable) getObject(
+                filtered(SOByIdentityHash, "pst"), true, true, linkHash);
         if (ensureNotProxy) {
             if (pts != null) {
                 return getNonProxyObject(pts);
@@ -569,7 +784,7 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
     public String getObjectGuidFromHash(long linkHash, boolean ensureNotProxy) {
         ensureSession();
 
-        return (String) getObject(SOByIdentityHashGuid, true, true, linkHash);
+        return (String) getObject(filtered(SOByIdentityHashGuid, "pst"), true, true, linkHash);
     }
 
     /**
@@ -585,10 +800,14 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
         if (this.m_enableCache) {
             pts = m_attatchedCache.get(guid);
             if (pts != null) {
-                return pts;
+                // a cache hit skips GuidAccessor, so it needs the same check
+                return readable(pts);
             }
             pts = m_unattatchedCache.get(guid);
             if (pts != null) {
+                if (!canRead(pts)) {
+                    return null;
+                }
                 // re-attach
                 Log.dmssession.debug("getting object guid (session: %s) %s and adding to cache %s", currentSessionId, guid, pts);
 
@@ -669,7 +888,7 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
 
     public Document retrieveObjectById(Class c, Long id) {
         ensureSession();
-        return (Document) m_session.get(c, id);
+        return readable((Document) m_session.get(c, id));
     }
 
     public Document retrieveDocumentById(Long id) {
@@ -678,7 +897,7 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
 
     public Content retrieveContentById(Long id) {
         ensureSession();
-        return m_session.get(Content.class, id);
+        return readable(m_session.get(Content.class, id));
     }
 
     /**
@@ -689,9 +908,16 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
      * @return deserialized object matching criteria
      */
     public Object getSingleObject(Class cls, String constraint) {
+        return getSingleObject(cls, constraint, (Object[]) null);
+    }
+
+    /**
+     * Like {@link #getSingleObject(Class, String)} with bound parameters (:a, :b, ... in order). The constraint must
+     * be a constant: values go in the parameters, never into the text.
+     */
+    public Object getSingleObject(Class cls, String constraint, Object... paramValues) {
         ensureSession();
-        String q = Fmt.S("from %s %s", cls.getCanonicalName(), constraint);
-        Iterator i = m_session.createQuery(q).stream().iterator();
+        Iterator i = getIteratorFromQueryArgs(Fmt.S("from %s %s", cls.getCanonicalName(), constraint), paramValues);
         if (i != null && i.hasNext()) {
             return i.next();
         }
@@ -700,11 +926,38 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
 
     public Object getSingleObjectById(Class cls, Serializable ser) {
         ensureSession();
-        return m_session.get(cls, ser);
+        return readable(m_session.get(cls, ser));
     }
+
+    /**
+     * Add the principal's visibility condition to an HQL query when security is on (see
+     * {@link SecurityService#applyReadFilter}); the query is returned as is when it is off. Create the Query from the
+     * result with {@link #getQuery(String, Object...)} or {@link #createQuery(String)} followed by
+     * {@link #bindSecurity(Query)}.
+     */
+    public String filtered(String hql, String rootAlias) {
+        if (!securityOn()) {
+            return hql;
+        }
+        return getSecurityService().applyReadFilter(hql, rootAlias, principal);
+    }
+
+    /**
+     * Set the parameters a {@link #filtered(String, String)} query needs. No-op when security is off.
+     */
+    public void bindSecurity(Query q) {
+        if (securityOn()) {
+            getSecurityService().bind(q, principal);
+        }
+    }
+
+    private static final java.util.regex.Pattern EntityName = java.util.regex.Pattern.compile("[A-Za-z_][A-Za-z0-9_.]*");
 
     public long getTableRowCount(String table) {
         ensureSession();
+        if (table == null || !EntityName.matcher(table).matches()) {
+            throw new IllegalArgumentException("not an entity name: " + table);
+        }
         return (Long) (m_session.createQuery(Fmt.S("select count(*) from %s", table)).stream().iterator().next());
     }
 

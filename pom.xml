@@ -6,7 +6,7 @@
 
     <groupId>com.hitorro</groupId>
     <artifactId>hitorro-basedms</artifactId>
-    <version>4.0.0</version>
+    <version>4.1.0</version>
     <packaging>jar</packaging>
 
     <name>Hitorro Base DMS</name>
@@ -441,6 +441,11 @@
 
     <dependencies>
         <dependency>
+            <groupId>org.springframework.security</groupId>
+            <artifactId>spring-security-crypto</artifactId>
+            <version>7.1.3</version>
+        </dependency>
+        <dependency>
             <groupId>com.hitorro</groupId>
             <artifactId>hitorro-streams</artifactId>
             <version>4.0.0</version>
@@ -722,6 +727,12 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.5.3</version>
+                <configuration>
+                    <systemPropertyVariables>
+                        <!-- bcrypt at the minimum cost keeps the many hashes of the test suite fast; production uses 12 -->
+                        <hitorro.dms.bcrypt.cost>4</hitorro.dms.bcrypt.cost>
+                    </systemPropertyVariables>
+                </configuration>
             </plugin>
 
             <plugin>

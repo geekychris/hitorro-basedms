@@ -23,6 +23,7 @@ package com.hitorro.base.objects;
 
 import com.hitorro.base.typesystem.accessors.GuidAccessor;
 import com.hitorro.basedms.Log;
+import com.hitorro.basedms.auth.PasswordHasher;
 import com.hitorro.basedms.StoreUtil;
 import com.hitorro.basedms.cache.ContentTypeCache;
 import com.hitorro.basedms.contentconstraints.TagConstraint;
@@ -61,7 +62,7 @@ import java.util.*;
         @ViewClassReference(name = ViewClassReference.EditView, viewClass = User.UserEditView.class)}
 )
 public class User extends VersionableObject {
-    public static final int SerializationVersion = 2;
+    public static final int SerializationVersion = 3;
     public static final String PersistedDomain = "persisted";
     public static final String UserPrefs = "prefs";
     private static final String ForumQuery = "select forum " +
@@ -76,9 +77,16 @@ public class User extends VersionableObject {
     @Column(name = "displayName", length = 80)
     private String _displayName;
     
-    // password will eventually be an encrypted password.  Right now, if non-null the user can log in
-    @Column(name = "password", length = 40)
+    // Legacy plaintext column (4.0.0 and earlier). Mapped read-only: Hibernate never inserts or updates it, and no
+    // code reads it for authentication. The startup migration (PasswordMigration) hashes a value found here into
+    // passwordHash with plain JDBC and leaves the column alone, so a rollback to 4.0.0 still logs those users in.
+    // Only the opt-in erase step (dms.security.erasePlaintextPasswords=true) nulls it.
+    @Column(name = "password", length = 40, insertable = false, updatable = false)
     private String _password;
+
+    // OIDC subject ("sub") bound on the first verified-email match; used by the REST API.
+    @Column(name = "oidcSubject", length = 255, unique = true)
+    private String oidcSubject;
     
     @Column(name = "emailAddress", length = 80)
     private String _emailAddress;
@@ -117,7 +125,6 @@ public class User extends VersionableObject {
         User other = (User) orig;
         name = other.name;
         _displayName = other._displayName;
-        _password = other._password;
         _emailAddress = other._emailAddress;
 
         // permissions
@@ -167,12 +174,49 @@ public class User extends VersionableObject {
         _displayName = userName;
     }
 
+    /**
+     * Plaintext passwords are not exposed any more. <b>Behaviour change in 4.1.0:</b> this always returns null (4.0.0
+     * returned the plaintext column), even when the legacy column still holds a value. Use {@link #checkPassword} or
+     * {@link #getPasswordHash()} with {@link com.hitorro.basedms.auth.PasswordHasher}.
+     *
+     * @deprecated plaintext passwords are not readable
+     */
+    @Deprecated
     public String getPassword() {
-        return _password;
+        return null;
     }
 
+    /**
+     * Hashes the password into {@link #getPasswordHash()}; the plaintext is not kept. A null clears the hash,
+     * which means the user cannot log in.
+     *
+     * @deprecated use {@link #changePassword(String)}
+     */
+    @Deprecated
     public void setPassword(String val) {
-        _password = val;
+        changePassword(val);
+    }
+
+    /**
+     * Set the password: stores only a hash. Null (or empty) clears it, so the user cannot log in.
+     */
+    public void changePassword(String raw) {
+        passwordHash = (raw == null || raw.isEmpty()) ? null : PasswordHasher.get().hash(raw);
+    }
+
+    /**
+     * Check a password against the stored hash. A user with no hash never matches.
+     */
+    public boolean checkPassword(String raw) {
+        return PasswordHasher.get().matches(raw, passwordHash);
+    }
+
+    public String getOidcSubject() {
+        return oidcSubject;
+    }
+
+    public void setOidcSubject(String oidcSubject) {
+        this.oidcSubject = oidcSubject;
     }
 
     @UiProperties(displayName = "Email Address", displayType = UiProperties.TextFieldDisplay, order = 30)
@@ -354,7 +398,6 @@ public class User extends VersionableObject {
         os.writeString(getActivationToken());
         os.writeString(name);
         os.writeString(_displayName);
-        os.writeString(_password);
         os.writeString(_emailAddress);
         os.writeSetOfBaseType(_roles);
     }
@@ -364,17 +407,23 @@ public class User extends VersionableObject {
         int version = os.readInt();
         super.deserialize(os);
 
-        switch (version) {
-            case 2:
-                passwordHash = os.readString();
-                setActivationToken(os.readString());
-            case 1:
-                name = os.readString();
-                _displayName = os.readString();
-                _password = os.readString();
-                _emailAddress = os.readString();
-                os.readSetOfHTSerializable(_roles);
+        if (version >= 2) {
+            passwordHash = os.readString();
+            setActivationToken(os.readString());
         }
+        name = os.readString();
+        _displayName = os.readString();
+        if (version <= 2) {
+            // v1/v2 streams carry the plaintext password. Keep it as a hash so the user can still log in; never as
+            // plaintext.
+            String legacy = os.readString();
+            if (legacy != null && !legacy.isEmpty() && (passwordHash == null || passwordHash.isEmpty()
+                    || !PasswordHasher.isPrefixed(passwordHash))) {
+                passwordHash = PasswordHasher.get().hash(legacy);
+            }
+        }
+        _emailAddress = os.readString();
+        os.readSetOfHTSerializable(_roles);
     }
 
     public boolean upgradeAllInstances(long currentSchemaVersion) {
