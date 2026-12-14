@@ -61,6 +61,7 @@ import java.util.Set;
  * @author chris
  */
 @Entity
+@org.hibernate.annotations.Filter(name = com.hitorro.basedms.security.AccessFilter.Name, condition = com.hitorro.basedms.security.AccessFilter.ContentCondition, aliases = @org.hibernate.annotations.SqlFragmentAlias(alias = "alias", table = "Content"))
 @Table(name = "Content", indexes = {
         // was @org.hibernate.annotations.Index on the field (removed in Hibernate 7)
         @jakarta.persistence.Index(name = "content_guid_idx", columnList = "guid")})
@@ -83,6 +84,7 @@ public class Content extends GuidBaseType implements com.hitorro.basedms.Categor
     private static com.hitorro.basedms.NamedLong ContentIdNamedLong = com.hitorro.basedms.NamedLong.registerNamedLong("fscontentid", 1, 100, "unique content file name ids");
     
     @ElementCollection(fetch = FetchType.LAZY)
+    @org.hibernate.annotations.Filter(name = com.hitorro.basedms.security.AccessFilter.Name, condition = com.hitorro.basedms.security.AccessFilter.ContentCategoryCondition, aliases = @org.hibernate.annotations.SqlFragmentAlias(alias = "alias", table = "content_category"))
     @CollectionTable(name = "content_category", joinColumns = @JoinColumn(name = "system_id"))
     @AttributeOverrides({
         @AttributeOverride(name = "m_domain", column = @Column(name = "domain")),

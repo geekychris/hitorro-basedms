@@ -65,7 +65,7 @@ import java.util.function.Predicate;
 @ServiceDefinition(dependentService = {HibernateService.class, OpersService.class},
         shortName = "basepersistence",
         description = "Base persistence Service",
-        debugCommands = {DumpForUpgrade.class, ChangePasswordCommand.class, MigratePasswordsCommand.class, ApiTokenCommand.class, RemoveOrphanedFiles.class, UserManagerCommand.class, TouchObject.class},
+        debugCommands = {DumpForUpgrade.class, ChangePasswordCommand.class, MigratePasswordsCommand.class, com.hitorro.basedms.commands.AclBackfillCommand.class, ApiTokenCommand.class, RemoveOrphanedFiles.class, UserManagerCommand.class, TouchObject.class},
         typeManagedClasses = {BaseType.class, Bag.class, ObjectVersions.class, com.hitorro.base.objects.VersionableObject.class, com.hitorro.base.objects.User.class, com.hitorro.base.objects.ApiToken.class,
                 com.hitorro.base.objects.Permission.class, com.hitorro.base.objects.Role.class, com.hitorro.base.objects.NamedLongEntry.class, com.hitorro.base.objects.Store.class, com.hitorro.base.objects.Content.class,
                 com.hitorro.base.objects.ContentType.class, com.hitorro.base.objects.Extension.class, com.hitorro.base.objects.Container.class, com.hitorro.base.objects.Folder.class, com.hitorro.base.objects.DomainInfo.class, DomainValue.class,

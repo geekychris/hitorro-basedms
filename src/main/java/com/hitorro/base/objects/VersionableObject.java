@@ -60,10 +60,20 @@ import java.util.*;
         // was @org.hibernate.annotations.Index on the field (removed in Hibernate 7)
         @jakarta.persistence.Index(name = "versionable_object_guid_idx", columnList = "guid"),
         @jakarta.persistence.Index(name = "canonguid_idx", columnList = "canonicalGuid"),
-        @jakarta.persistence.Index(name = "identityHash_idx", columnList = "identityHash")})
+        @jakarta.persistence.Index(name = "identityHash_idx", columnList = "identityHash"),
+        @jakarta.persistence.Index(name = "versionable_object_acl_idx", columnList = "acl_id"),
+        @jakarta.persistence.Index(name = "versionable_object_owner_idx", columnList = "owner_id"),
+        @jakarta.persistence.Index(name = "versionable_object_parent_idx", columnList = "parentVersion")})
 @Inheritance(strategy = InheritanceType.JOINED)
 @FilterDef(name = "statusFilter", parameters = @ParamDef(name = "statusParam", type = String.class))
 @Filter(name = "statusFilter", condition = ":statusParam=realm")
+@FilterDef(name = com.hitorro.basedms.security.AccessFilter.Name, parameters = {
+        @ParamDef(name = com.hitorro.basedms.security.AccessFilter.ParamOpen, type = Integer.class),
+        @ParamDef(name = com.hitorro.basedms.security.AccessFilter.ParamRealm, type = String.class),
+        @ParamDef(name = com.hitorro.basedms.security.AccessFilter.ParamName, type = String.class),
+        @ParamDef(name = com.hitorro.basedms.security.AccessFilter.ParamRoles, type = String.class)})
+@Filter(name = com.hitorro.basedms.security.AccessFilter.Name, condition = com.hitorro.basedms.security.AccessFilter.VersionableObjectCondition,
+        aliases = @org.hibernate.annotations.SqlFragmentAlias(alias = "alias", table = "versionable_object"))
 @com.hitorro.util.typesystem.annotation.TypeClassMetaInfo(shortTypeName = com.hitorro.util.typesystem.annotation.TypeClassMetaInfo.VersionableObject,
         onTriggers = {@com.hitorro.util.typesystem.annotation.ImplClassMeta(className = VersionableObjectOnTriggerGeneric.class, trigger = com.hitorro.util.typesystem.OnTrigger.TriggerType.OnNew),
                 @com.hitorro.util.typesystem.annotation.ImplClassMeta(className = VersionableObjectOnTriggerGeneric.class, trigger = com.hitorro.util.typesystem.OnTrigger.TriggerType.BeforeSave),
@@ -156,6 +166,7 @@ public class VersionableObject extends GuidBaseType implements com.hitorro.util.
     protected long identityHash;
     
     @ElementCollection(fetch = FetchType.LAZY)
+    @Filter(name = com.hitorro.basedms.security.AccessFilter.Name, condition = com.hitorro.basedms.security.AccessFilter.VersionableObjectCategoryCondition, aliases = @org.hibernate.annotations.SqlFragmentAlias(alias = "alias", table = "versionableobject_category"))
     @CollectionTable(name = "versionableobject_category", joinColumns = @JoinColumn(name = "system_id"))
     @AttributeOverrides({
         @AttributeOverride(name = "m_domain", column = @Column(name = "domain")),
@@ -173,6 +184,7 @@ public class VersionableObject extends GuidBaseType implements com.hitorro.util.
     private String content;
     
     @ManyToMany(fetch = FetchType.LAZY, cascade = {CascadeType.PERSIST, CascadeType.MERGE})
+    @Filter(name = com.hitorro.basedms.security.AccessFilter.Name, condition = com.hitorro.basedms.security.AccessFilter.CollectionContentCondition)
     @JoinTable(
         name = "versionableobject_contents",
         joinColumns = @JoinColumn(name = "system_id"),
@@ -181,6 +193,7 @@ public class VersionableObject extends GuidBaseType implements com.hitorro.util.
     private Set<Content> contents = new HashSet<Content>();
     
     @ManyToMany(fetch = FetchType.LAZY, cascade = {CascadeType.PERSIST, CascadeType.MERGE})
+    // no collection filter: the target is a versionable object, which the entity-level dmsAccess filter covers in every join
     @JoinTable(
         name = "versionableobject_container",
         joinColumns = @JoinColumn(name = "system_id"),
@@ -188,6 +201,31 @@ public class VersionableObject extends GuidBaseType implements com.hitorro.util.
     )
     private Set<Container> containers = new HashSet<Container>();
     
+    /** Who owns this object (the "owner" accessor of its ACL). Null for objects from before phase 2. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "owner_id")
+    private User owner = null;
+
+    /** The access control list; null for objects from before phase 2 (the legacy realm rule applies). */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "acl_id")
+    private Acl acl = null;
+
+    // check-out lock: only changed through CheckoutService
+    @Column(name = "lockOwner", length = 80)
+    private String lockOwner = null;
+
+    @Column(name = "lockDate")
+    @Temporal(TemporalType.TIMESTAMP)
+    private Date lockDate = null;
+
+    @Column(name = "lockMachine", length = 255)
+    private String lockMachine = null;
+
+    /** Set by createBranchVersion(true): the new branch version takes CURRENT when it is persisted. */
+    @Transient
+    private boolean takeCurrentOnPersist = false;
+
     @ManyToOne(fetch = FetchType.EAGER)
     @JoinColumn(name = "owningContainer")
     @org.hibernate.annotations.Fetch(org.hibernate.annotations.FetchMode.SELECT)
@@ -403,34 +441,107 @@ public class VersionableObject extends GuidBaseType implements com.hitorro.util.
      */
     public VersionableObject createMajorVersion() throws com.hitorro.basedms.SystemVersionException {
         VersionableObject newObject = createMajorMinorVersion();
-        newObject.setVersionLabel(VersioningUtil.getMajorVersion(this.getVersionLabel()));
+        newObject.setVersionLabel(com.hitorro.basedms.BranchLabels.isBranchLabel(this.getVersionLabel())
+                ? com.hitorro.basedms.BranchLabels.nextOnBranch(this.getVersionLabel())   // a branch only has one counter
+                : VersioningUtil.getMajorVersion(this.getVersionLabel()));
         return newObject;
     }
 
     public VersionableObject createMinorVersion() throws com.hitorro.basedms.SystemVersionException {
         VersionableObject newObject = createMajorMinorVersion();
-        newObject.setVersionLabel(VersioningUtil.getMinorVersion(this.getVersionLabel()));
+        newObject.setVersionLabel(com.hitorro.basedms.BranchLabels.isBranchLabel(this.getVersionLabel())
+                ? com.hitorro.basedms.BranchLabels.nextOnBranch(this.getVersionLabel())
+                : VersioningUtil.getMinorVersion(this.getVersionLabel()));
         return newObject;
     }
 
+    /**
+     * Start a branch at this version. A version can have any number of branches: they are labelled 1.0.1.0, 1.0.2.0,
+     * ... (see {@link com.hitorro.basedms.BranchLabels}). The branch version does not become CURRENT.
+     */
     public VersionableObject createBranchVersion() throws com.hitorro.basedms.SystemVersionException {
-        if (branchVersion != null) {
-            throw new com.hitorro.basedms.SystemVersionException("Already has branch");
+        return createBranchVersion(false);
+    }
+
+    /**
+     * @param takeCurrent whether the new branch version takes the CURRENT label when it is persisted
+     */
+    public VersionableObject createBranchVersion(boolean takeCurrent) throws com.hitorro.basedms.SystemVersionException {
+        return createBranchVersion(getSession() instanceof com.hitorro.basedms.session.DMSSession ds ? ds : null, takeCurrent);
+    }
+
+    /**
+     * Start a branch, numbering it against the branches that already exist (read through {@code session}, with a row
+     * lock on this version so two callers get different numbers). Prefer this form: a version only knows its session
+     * when the session caches objects.
+     *
+     * @param session the session this version is loaded in; may be null for a version nobody has stored yet
+     */
+    public VersionableObject createBranchVersion(com.hitorro.basedms.session.DMSSession session, boolean takeCurrent)
+            throws com.hitorro.basedms.SystemVersionException {
+        List<String> siblings = new ArrayList<>();
+        boolean pointerTakenInDatabase = false;
+        if (session != null && getId() != null) {
+            com.hitorro.basedms.session.DMSSession ds = session;
+            // serialise concurrent branch creation on this version, so two callers get different numbers
+            ds.lockForUpdate(this);
+            // another caller may have made the first branch while we waited for the lock: leave the pointer alone then
+            // (an unchanged row is not written, so we do not collide with their update)
+            pointerTakenInDatabase = ds.withoutAccessFilter(() -> ds.createUnsecuredQuery(
+                    "select v.branchVersion.id from VersionableObject v where v.id = :id", Long.class)
+                    .setParameter("id", getId()).uniqueResult()) != null;
+            for (VersionableObject c : com.hitorro.basedms.VersionTree.branchChildren(ds, this)) {
+                siblings.add(c.getVersionLabel());
+            }
+        } else if (branchVersion != null) {
+            throw new com.hitorro.basedms.SystemVersionException("a session is needed to number another branch of "
+                    + getGuid() + " (load the version through a DMSSession)");
         }
-        VersionableObject newObject = (VersionableObject) com.hitorro.util.typesystem.TypeManager.getTypeManager().getCopy(this);
+        if (branchVersion != null && !siblings.contains(branchVersion.getVersionLabel())) {
+            siblings.add(branchVersion.getVersionLabel());   // not stored yet
+        }
+        VersionableObject newObject = copyForNewVersion();
         newObject.setParentVersion(this);
         newObject.setCanonicalGuid(this.getCanonicalGuid());
         newObject.setCanonical(this.getCanonical());
-        branchVersion = newObject;
-        newObject.setVersionLabel(VersioningUtil.getBranch(this.getVersionLabel()));
+        newObject.takeCurrentOnPersist = takeCurrent;
+        if (branchVersion == null && !pointerTakenInDatabase) {
+            branchVersion = newObject;   // the compatibility pointer names the first branch only
+        }
+        newObject.setVersionLabel(com.hitorro.basedms.BranchLabels.next(this.getVersionLabel(), siblings));
         return newObject;
+    }
+
+    /** True when this (new) branch version asked to become CURRENT; read by the session when it persists it. */
+    public boolean isTakeCurrentOnPersist() {
+        return takeCurrentOnPersist;
+    }
+
+    /**
+     * A copy of this version for a new version. The type manager's copy hands back a plain VersionableObject for
+     * subclasses (a new version of a Document lost its type and title), so a subclass is copied with the
+     * class's own constructor and {@link #copy(VersionableObject)}.
+     */
+    private VersionableObject copyForNewVersion() {
+        Class<?> real = org.hibernate.Hibernate.getClass(this);
+        if (real == VersionableObject.class) {
+            return (VersionableObject) com.hitorro.util.typesystem.TypeManager.getTypeManager().getCopy(this);
+        }
+        // (copy() bumps the content reference counts, so the type manager's copy must not be made and thrown away)
+        try {
+            VersionableObject n = (VersionableObject) real.getDeclaredConstructor().newInstance();
+            n.copy(this);
+            return n;
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("cannot copy a " + real.getName() + " for a new version", e);
+        }
     }
 
     protected VersionableObject createMajorMinorVersion() throws com.hitorro.basedms.SystemVersionException {
         if (nextVersion != null) {
             throw new com.hitorro.basedms.SystemVersionException("Not at head version");
         }
-        VersionableObject newObject = (VersionableObject) com.hitorro.util.typesystem.TypeManager.getTypeManager().getCopy(this);
+        VersionableObject newObject = copyForNewVersion();
         nextVersion = newObject;
         newObject.setParentVersion(this);
         newObject.setCanonicalGuid(this.getCanonicalGuid());
@@ -468,6 +579,9 @@ public class VersionableObject extends GuidBaseType implements com.hitorro.util.
             cont.add(c);
         }
         owningContainer = orig.owningContainer;
+        // a new version keeps the access rules and the owner of its source; the lock is not inherited
+        owner = orig.owner;
+        acl = orig.acl;
 
         for (Content c : orig.contents) {
             c.incrementRefCount();
@@ -553,12 +667,62 @@ public class VersionableObject extends GuidBaseType implements com.hitorro.util.
         return state == Constants.ActiveState;
     }
 
+    /**
+     * The first branch of this version, or null. Kept for compatibility: a version can have several branches, find
+     * them with {@link com.hitorro.basedms.VersionTree#branchChildren}. Read-only.
+     */
     public VersionableObject getBranchVersion() {
         return branchVersion;
     }
 
+    /**
+     * @deprecated ignored: branches are found by their parent ({@link com.hitorro.basedms.VersionTree#branchChildren});
+     * this field is kept for one release so 4.2.0 can still read what 4.3.0 wrote.
+     */
+    @Deprecated
     public void setBranchVersion(VersionableObject so) {
-        branchVersion = so;
+        // intentionally ignored
+    }
+
+    public User getOwner() {
+        return owner;
+    }
+
+    /** Package private: change the owner through DMSSession.setOwner, which checks CHANGE_OWNER and audits. */
+    public void setOwner(User owner) {
+        this.owner = owner;
+    }
+
+    public Acl getAcl() {
+        return acl;
+    }
+
+    /** Change the ACL through DMSSession.setAcl, which checks CHANGE_PERMISSION and audits. */
+    public void setAcl(Acl acl) {
+        this.acl = acl;
+    }
+
+    public String getLockOwner() {
+        return lockOwner;
+    }
+
+    public Date getLockDate() {
+        return lockDate;
+    }
+
+    public String getLockMachine() {
+        return lockMachine;
+    }
+
+    public boolean isLocked() {
+        return lockOwner != null;
+    }
+
+    /** Only CheckoutService changes the lock. */
+    public void applyLock(String owner, Date date, String machine) {
+        this.lockOwner = owner;
+        this.lockDate = date;
+        this.lockMachine = machine;
     }
 
     public VersionableObject getParentVersion() {
@@ -569,6 +733,10 @@ public class VersionableObject extends GuidBaseType implements com.hitorro.util.
             "select v from VersionableObject v where v <> :o and "
             + "(v.canonical = :o or v.nextVersion = :o or v.parentVersion = :o or v.branchVersion = :o)";
 
+    /** What {@link #unlinkFromVersionTreeReport} did. */
+    public record UnlinkReport(List<VersionableObject> changed, List<String> droppedLabels, VersionableObject newCurrent) {
+    }
+
     /**
      * Take this object out of its version tree so it can be deleted on its own.
      *
@@ -578,27 +746,38 @@ public class VersionableObject extends GuidBaseType implements com.hitorro.util.
      * TransientPropertyValueException on Hibernate 7). This splices the version out:
      * <ul>
      *   <li>a predecessor's {@code nextVersion} moves on to this version's next version;</li>
-     *   <li>a {@code branchVersion} pointing here moves to this version's next version (or none);</li>
-     *   <li>versions whose parent is this one get this version's parent;</li>
-     *   <li>if this is the root, its successor (next version, else branch, else the oldest remaining
+     *   <li>versions whose parent is this one (its successor and every branch) get this version's parent;</li>
+     *   <li>if this is the root, its successor (next version, else the first branch, else the oldest remaining
      *       version) becomes the root: {@code canonical} and {@code canonicalGuid} of the remaining
-     *       versions point to it.</li>
+     *       versions point to it, and the other branches of the old root hang off it;</li>
+     *   <li>the labels of this version are re-homed: CURRENT moves to the new head of the main line, the others are
+     *       dropped (see {@link #unlinkFromVersionTreeReport}).</li>
      * </ul>
      * The changed versions are managed by the session and are written when it commits.
      *
      * @return the versions that were changed
      */
     public List<VersionableObject> unlinkFromVersionTree(com.hitorro.basedms.session.DMSSession session) {
+        return unlinkFromVersionTreeReport(session).changed();
+    }
+
+    public UnlinkReport unlinkFromVersionTreeReport(com.hitorro.basedms.session.DMSSession session) {
+        return session.withoutAccessFilter(() -> unlinkAux(session));
+    }
+
+    private UnlinkReport unlinkAux(com.hitorro.basedms.session.DMSSession session) {
         List<VersionableObject> refs = new ArrayList<>(
                 // integrity work on a version the caller was already allowed to delete: it must see every version that
                 // points at this one, whatever its realm
                 session.createUnsecuredQuery(VersionReferencesQuery, VersionableObject.class)
                         .setParameter("o", this)
                         .list());
-        if (refs.isEmpty()) {
-            return refs;
-        }
         refs.sort(Comparator.comparing(VersionableObject::getId, Comparator.nullsLast(Comparator.naturalOrder())));
+        boolean carriedCurrent = com.hitorro.basedms.security.LabelService.hasCurrent(session, this);
+        List<String> dropped = com.hitorro.basedms.security.LabelService.dropLabelsOf(session, this);
+        if (refs.isEmpty()) {
+            return new UnlinkReport(refs, dropped, null);
+        }
 
         VersionableObject parent = sameObject(parentVersion, this) ? null : parentVersion;
         VersionableObject next = sameObject(nextVersion, this) ? null : nextVersion;
@@ -619,14 +798,47 @@ public class VersionableObject extends GuidBaseType implements com.hitorro.util.
                 v.branchVersion = next;
             }
             if (sameObject(v.parentVersion, this)) {
-                v.parentVersion = parent;
+                // the root has no parent: the new root takes over, and the other branches of the old root hang off it
+                v.parentVersion = parent == null && newRoot != null && !sameObject(v, newRoot) ? newRoot : parent;
             }
             if (newRoot != null && sameObject(v.canonical, this)) {
                 v.canonical = newRoot;
                 v.canonicalGuid = newRoot.getGuid();
             }
         }
-        return refs;
+        // the compatibility pointer names the first branch of a version: repair it where it pointed at this version
+        repairBranchPointer(session, parent);
+        repairBranchPointer(session, newRoot);
+        VersionableObject newCurrent = null;
+        if (carriedCurrent) {
+            VersionableObject head = com.hitorro.basedms.VersionTree.mainLineHead(newRoot != null ? newRoot
+                    : (parent != null ? parent : refs.get(0)));
+            if (!sameObject(head, this)) {
+                com.hitorro.basedms.security.LabelService.setCurrentInternal(session, head);
+                newCurrent = head;
+            }
+        }
+        return new UnlinkReport(refs, dropped, newCurrent);
+    }
+
+    private void repairBranchPointer(com.hitorro.basedms.session.DMSSession session, VersionableObject holder) {
+        if (holder == null) {
+            return;
+        }
+        VersionableObject p = holder.branchVersion;
+        boolean valid = p != null && !sameObject(p, this) && sameObject(p.parentVersion, holder)
+                && !sameObject(p, holder.nextVersion);
+        if (valid) {
+            return;
+        }
+        VersionableObject first = null;
+        for (VersionableObject c : com.hitorro.basedms.VersionTree.branchChildren(session, holder)) {
+            if (!sameObject(c, this)) {
+                first = c;
+                break;
+            }
+        }
+        holder.branchVersion = first;
     }
 
     private VersionableObject pickNewRoot(List<VersionableObject> refs, VersionableObject next) {
@@ -799,31 +1011,63 @@ public class VersionableObject extends GuidBaseType implements com.hitorro.util.
     }
 
     public boolean visitVersionTree(com.hitorro.basedms.VersionableObjectVisitor visitor) {
+        return visitVersionTree(getSession() instanceof com.hitorro.basedms.session.DMSSession ds ? ds : null, visitor);
+    }
+
+    /**
+     * Visit every version of the tree once: this version's tree, depth first (a version, its next versions, then each
+     * branch in label order). The visitor returns false to stop.
+     *
+     * @param session the session this version is loaded in, needed to find the branches of more than the first one
+     * @return true if the whole tree was visited, false if the visitor stopped it
+     */
+    public boolean visitVersionTree(com.hitorro.basedms.session.DMSSession session, com.hitorro.basedms.VersionableObjectVisitor visitor) {
         // root version if (this.m != null)
         if (StringUtil.nullOrEmptyOrBlankString(canonicalGuid)) {
-            return visitVersionTreeAux(visitor);
+            return visitVersionTreeAux(session, visitor);
         } else {
             VersionableObject root = this.getCanonical();
             if (root == null) {
                 return false;
             }
-            return root.visitVersionTreeAux(visitor);
+            return root.visitVersionTreeAux(session, visitor);
         }
     }
 
+    /**
+     * Kept so subclasses that override or call the 4.2.0 form still compile. Without a session only the first branch
+     * (the stored pointer) is known.
+     *
+     * @deprecated since 4.3.0, use {@link #visitVersionTreeAux(com.hitorro.basedms.session.DMSSession, com.hitorro.basedms.VersionableObjectVisitor)}
+     */
+    @Deprecated
     protected boolean visitVersionTreeAux(com.hitorro.basedms.VersionableObjectVisitor visitor) {
-        if (!visitor.visit(this)) {
-            return false;
-        }
+        return visitVersionTreeAux(null, visitor);
+    }
 
-        if (nextVersion != null) {
-            if (nextVersion.visitVersionTreeAux(visitor)) {
+    /**
+     * Visit every version of the tree once, depth first: a version, then its next versions, then each branch (in label
+     * order). The visitor returns false to stop.
+     *
+     * @return true if the whole tree was visited, false if the visitor stopped it
+     */
+    protected boolean visitVersionTreeAux(com.hitorro.basedms.session.DMSSession ds, com.hitorro.basedms.VersionableObjectVisitor visitor) {
+        List<VersionableObject> branches = new ArrayList<>();
+        // branch children are collected before the visitor can change the tree; the walk follows nextVersion
+        for (VersionableObject v = this; v != null; v = v.nextVersion) {
+            if (!visitor.visit(v)) {
                 return false;
             }
+            if (ds != null && v.getId() != null) {
+                branches.addAll(com.hitorro.basedms.VersionTree.branchChildren(ds, v));
+            } else if (v.branchVersion != null) {
+                branches.add(v.branchVersion);
+            }
         }
-
-        if (branchVersion != null) {
-            return !branchVersion.visitVersionTreeAux(visitor);
+        for (VersionableObject b : branches) {
+            if (!b.visitVersionTreeAux(ds, visitor)) {
+                return false;
+            }
         }
         return true;
     }

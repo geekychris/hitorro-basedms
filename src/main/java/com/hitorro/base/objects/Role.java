@@ -66,6 +66,7 @@ public class Role extends VersionableObject {
     private String description;
     
     @ManyToMany(fetch = FetchType.LAZY)
+    // no collection filter: the target is a versionable object, which the entity-level dmsAccess filter covers in every join
     @JoinTable(
         name = "role_permission",
         joinColumns = @JoinColumn(name = "role_id"),

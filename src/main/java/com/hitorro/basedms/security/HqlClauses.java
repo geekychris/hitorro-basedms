@@ -36,7 +36,11 @@ import java.util.Set;
  * parentheses, unterminated quotes or comments, a backslash inside a quote, which Hibernate may read as an escape) tell the
  * caller that the text cannot be rewritten safely. Unbalanced parentheses matter: the existing where condition is
  * wrapped in parentheses, so a stray {@code )} in it could otherwise end the wrapper early.
+ *
+ * @deprecated since 4.3.0 queries are no longer rewritten (the visibility condition is a Hibernate filter). Kept for
+ * one release for source compatibility and removed in 4.4.
  */
+@Deprecated
 public final class HqlClauses {
     private static final Set<String> AliasStoppers = Set.of("join", "left", "right", "inner", "outer", "cross", "full",
             "natural", "where", "group", "order", "having", "limit", "offset", "fetch", "union", "intersect", "except",

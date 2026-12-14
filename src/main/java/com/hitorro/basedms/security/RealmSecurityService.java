@@ -35,7 +35,12 @@ import java.util.Set;
  * realm, or when the principal is an admin. An anonymous principal sees nothing. Write and delete use the same rule
  * in this phase. Objects that are not versionable (they have no realm) are not restricted here; {@link Content} is
  * judged by its owner.
+ *
+ * @deprecated since 4.3.0 {@code DMSRealmSecurityModel} uses {@link AclSecurityService}, which applies this rule to
+ * objects without an ACL. The query rewriting in {@link #applyReadFilter} is no longer called by the session (the
+ * visibility condition is the {@code dmsAccess} Hibernate filter); it is kept for one release for source compatibility.
  */
+@Deprecated
 public final class RealmSecurityService implements SecurityService {
     /** A select item that is a bare alias: an entity, which the result post-filter judges. */
     private static final java.util.regex.Pattern BareAlias = java.util.regex.Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");

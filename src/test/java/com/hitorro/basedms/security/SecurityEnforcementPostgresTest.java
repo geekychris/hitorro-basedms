@@ -14,6 +14,6 @@ class SecurityEnforcementPostgresTest extends SecurityEnforcementTest {
 
     @Override
     protected SessionFactory openDatabase() {
-        return TestSessionFactory.open(DB, SecurityTestSupport.ENTITIES);
+        return TestSessionFactory.open(DB, SecurityTestSupport.allEntities());
     }
 }

@@ -1,6 +1,6 @@
 # ADR 0001: DMS security and REST API
 
-Status: accepted (phase 1: HITORRO-74; query-path enforcement: HITORRO-80)
+Status: accepted (phase 1: HITORRO-74; query-path enforcement: HITORRO-80). The query-rewriting part is superseded by [ADR 0002](0002-dms-acls-labels-checkout-audit.md) (proposed), which replaces it with a Hibernate filter.
 
 ## Context
 

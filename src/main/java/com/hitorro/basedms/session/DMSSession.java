@@ -21,12 +21,22 @@
  */
 package com.hitorro.basedms.session;
 
+import com.hitorro.base.objects.Acl;
+import com.hitorro.base.objects.AclLevel;
+import com.hitorro.base.objects.AuditEvent;
 import com.hitorro.base.objects.Content;
+import com.hitorro.base.objects.ExtendedPermit;
+import com.hitorro.base.objects.User;
 import com.hitorro.base.objects.Document;
 import com.hitorro.base.objects.VersionableObject;
 import com.hitorro.base.typesystem.accessors.GuidAccessor;
 import com.hitorro.base.typesystem.listeners.HTHibernateOnSaveListener;
 import com.hitorro.basedms.exceptions.AccessDeniedException;
+import com.hitorro.basedms.security.AccessFilter;
+import com.hitorro.basedms.security.AclService;
+import com.hitorro.basedms.security.AuditService;
+import com.hitorro.basedms.security.LabelService;
+import com.hitorro.basedms.security.LockGuard;
 import com.hitorro.basedms.security.DMSPrincipal;
 import com.hitorro.basedms.security.SecurityService;
 import com.hitorro.basedms.db.HibernateService;
@@ -42,6 +52,7 @@ import com.hitorro.util.typesystem.BaseSessionFactory;
 import com.hitorro.util.typesystem.HTSerializable;
 import com.hitorro.util.typesystem.SessionException;
 import jakarta.persistence.FlushModeType;
+import jakarta.persistence.LockModeType;
 import org.hibernate.*;
 import org.hibernate.engine.internal.ForeignKeys;
 import org.hibernate.engine.spi.SessionImplementor;
@@ -56,6 +67,7 @@ import java.sql.Blob;
 import java.sql.Connection;
 import java.util.*;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * Document Management System Session.
@@ -92,6 +104,14 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
     private DMSSecurityModel securityModel = DMSOpenSecurityModel.m;
     // who this session acts for; anonymous until a caller sets one. Only consulted when securityModel.isEnabled().
     private DMSPrincipal principal = DMSPrincipal.ANONYMOUS;
+    // where the caller's request came from (audit); set by the REST layer per request
+    private String clientIp = null;
+    // while > 0 the session does not write update / new-version audit events (a service writes its own)
+    private int quietAudit = 0;
+    /** Versions whose pending change already has an update event; cleared when the change is flushed or rolled back. */
+    private final Set<Object> updateAudited = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    // objects whose acl / owner change was authorised through setAcl / setOwner (identity)
+    private final Set<Object> authorizedOwnership = Collections.newSetFromMap(new IdentityHashMap<>());
     private DMSSessionInterceptor m_interceptor = new DMSSessionInterceptor(this);
     /**
      * Hibernate 7 removed Session.update/saveOrUpdate, which re-attached a detached instance.
@@ -227,6 +247,7 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
         this.principal = StringUtil.nullOrEmptyString(name)
                 ? DMSPrincipal.ANONYMOUS
                 : new DMSPrincipal(name, name, Set.of(), this.realm);
+        applyAccessFilter();
     }
 
     /**
@@ -243,6 +264,7 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
             this.userName = this.principal.userName() != null ? this.principal.userName() : this.principal.subject();
             this.effectiveuserName = this.userName;
         }
+        applyAccessFilter();
     }
 
     public DMSPrincipal getPrincipal() {
@@ -257,6 +279,7 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
         this.realm = null;
         this.userName = "system";
         this.effectiveuserName = "system";
+        applyAccessFilter();
     }
 
     /**
@@ -278,6 +301,43 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
      */
     public void setSecurityModel(DMSSecurityModel model) {
         this.securityModel = model == null ? DMSOpenSecurityModel.m : model;
+        warnAboutCustomSecurityService(this.securityModel);
+        applyAccessFilter();
+    }
+
+    /**
+     * True if entities loaded in this Hibernate session must not expose credentials: the session belongs to a
+     * {@code DMSSession} that is not a system session and has security on (admins included).
+     */
+    public static boolean masksCredentials(org.hibernate.engine.spi.SharedSessionContractImplementor hibernateSession) {
+        return hibernateSession instanceof org.hibernate.Session hs
+                && Boolean.TRUE.equals(hs.getProperties().get(MaskCredentialsProperty));
+    }
+
+    private static final String MaskCredentialsProperty = "hitorro.dms.maskCredentials";
+
+    private static final java.util.Set<Class<?>> WarnedServices = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /**
+     * Since 4.3.0 list visibility is a Hibernate filter and {@link SecurityService#applyReadFilter} is no longer called.
+     * A custom service that relied on it would silently stop filtering lists, so say so once per class.
+     */
+    private static void warnAboutCustomSecurityService(DMSSecurityModel model) {
+        if (!model.isEnabled()) {
+            return;
+        }
+        SecurityService service = model.getSecurityService();
+        if (service == null || service instanceof com.hitorro.basedms.security.AclSecurityService
+                || service instanceof com.hitorro.basedms.security.OpenSecurityService
+                || service instanceof com.hitorro.basedms.security.RealmSecurityService) {
+            return;
+        }
+        if (WarnedServices.add(service.getClass())) {
+            Log.dmssession.warn("custom SecurityService %s is in use. Since 4.3.0 query results are filtered by the"
+                    + " dmsAccess Hibernate filter (ACLs and realm) and applyReadFilter/bind are no longer called;"
+                    + " only canRead/canWrite/has(...) are consulted for single objects. Check that list visibility"
+                    + " is what you expect.", service.getClass().getName());
+        }
     }
 
     /**
@@ -293,6 +353,253 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
 
     private boolean securityOn() {
         return securityModel.isEnabled();
+    }
+
+    /** Is access control on for this session (an enabled security model)? */
+    public boolean isSecurityOn() {
+        return securityOn();
+    }
+
+    /** Where the current request comes from, for the audit trail. */
+    public void setClientIp(String ip) {
+        this.clientIp = ip;
+    }
+
+    public String getClientIp() {
+        return clientIp;
+    }
+
+    /**
+     * Is the {@code dmsAccess} Hibernate filter to be enabled? It is not for a session with security off, a system
+     * session or an administrator, who see every row (an administrator still cannot read credentials).
+     */
+    private boolean accessFilterWanted() {
+        return securityOn() && !principal.isSystem() && !(principal.isAdmin() && !principal.isAnonymous());
+    }
+
+    private void applyAccessFilter() {
+        if (m_session == null || !m_session.isOpen()) {
+            return;
+        }
+        m_session.setProperty(MaskCredentialsProperty, securityOn() && !isSystemSession());
+        if (accessFilterWanted()) {
+            AccessFilter.enable(m_session, !principal.isAnonymous(), principal.realm(), principal.userName(), principal.roles());
+        } else {
+            AccessFilter.disable(m_session);
+        }
+    }
+
+    /**
+     * Run internal work that has to see every row (integrity work on a version tree, label and audit bookkeeping)
+     * with the access filter off. The filter comes back on afterwards, also when the work throws. Not for request
+     * data: callers outside the allow-list in {@code QueryPathGuardTest} fail the build.
+     */
+    public <T> T withoutAccessFilter(Supplier<T> work) {
+        ensureSession();
+        boolean was = accessFilterWanted();
+        if (was) {
+            AccessFilter.disable(m_session);
+        }
+        try {
+            return work.get();
+        } finally {
+            if (was) {
+                applyAccessFilter();
+            }
+        }
+    }
+
+    private Object runUnfiltered(Supplier<Object> run) {
+        return withoutAccessFilter(run);
+    }
+
+    public void withoutAccessFilter(Runnable work) {
+        withoutAccessFilter(() -> {
+            work.run();
+            return null;
+        });
+    }
+
+    /** Take a write lock on the row of an object (serialises work on a version tree). */
+    public void lockForUpdate(Object o) {
+        ensureSession();
+        if (o instanceof com.hitorro.util.typesystem.BaseType bt && bt.getId() != null && o instanceof VersionableObject) {
+            // a locking query: a row lock without loading or re-checking the version of an instance this session may
+            // already hold (a lock() on a stale instance fails)
+            withoutAccessFilter(() -> m_session.createQuery("select v.id from VersionableObject v where v.id = :id", Long.class)
+                    .setParameter("id", bt.getId()).setLockMode(LockModeType.PESSIMISTIC_WRITE).uniqueResult());
+        }
+    }
+
+    /** Persist a support entity (ACL, label, audit event) in this session's transaction. No access check. */
+    public void persistSupport(Object o) {
+        ensureSession();
+        if (!(o instanceof Acl || o instanceof com.hitorro.base.objects.AclEntry || o instanceof com.hitorro.base.objects.VersionLabel
+                || o instanceof AuditEvent)) {
+            throw new IllegalArgumentException("not a support entity: " + o.getClass().getName());
+        }
+        m_session.persist(o);
+    }
+
+    public void removeSupport(Object o) {
+        ensureSession();
+        if (o instanceof AuditEvent) {
+            throw new SecurityException("audit events are append-only");
+        }
+        m_session.remove(o);
+    }
+
+    /** Write pending changes without clearing the session (unlike {@link #flush()}). */
+    public void flushSupport() {
+        ensureSession();
+        m_session.flush();
+    }
+
+    private static final String TakeLockSql =
+            "update versionable_object set lockOwner = ?, lockDate = ?, lockMachine = ? where system_id = ? and lockOwner is null";
+    private static final String SetLockSql =
+            "update versionable_object set lockOwner = ?, lockDate = ?, lockMachine = ? where system_id = ?";
+
+    /**
+     * Take the check-out lock of a version if nobody holds it: one conditional statement, so of several callers racing
+     * for it exactly one gets 1 back. (An HQL bulk update on this joined hierarchy goes through a temporary table in two
+     * steps and would not be atomic.) Used by CheckoutService only.
+     *
+     * @return 1 if the lock is now ours, 0 if somebody else holds it
+     */
+    public int takeLock(Long versionId, String owner, Date date, String machine) {
+        return writeLock(TakeLockSql, versionId, owner, date, machine);
+    }
+
+    /** Set or clear the lock columns of a version (owner null clears). Used by CheckoutService only. */
+    public int setLock(Long versionId, String owner, Date date, String machine) {
+        return writeLock(SetLockSql, versionId, owner, date, machine);
+    }
+
+    private int writeLock(String sql, Long id, String owner, Date date, String machine) {
+        ensureSession();
+        return m_session.doReturningWork(c -> {
+            try (java.sql.PreparedStatement ps = c.prepareStatement(sql)) {
+                ps.setString(1, owner);
+                ps.setTimestamp(2, date == null ? null : new java.sql.Timestamp(date.getTime()));
+                ps.setString(3, machine);
+                ps.setLong(4, id);
+                return ps.executeUpdate();
+            }
+        });
+    }
+
+    /**
+     * After a bulk update changed the lock columns of a version in the database: tell Hibernate the entity's lock
+     * values are the persisted ones, so it does not treat them as an unsaved change.
+     */
+    public void markLockPersisted(VersionableObject v) {
+        ensureSession();
+        SessionImplementor si = m_session.unwrap(SessionImplementor.class);
+        var entry = si.getPersistenceContextInternal().getEntry(v);
+        if (entry != null && entry.getLoadedState() != null) {
+            EntityPersister persister = entry.getPersister();
+            Object[] loaded = entry.getLoadedState();
+            loaded[persister.getPropertyIndex("lockOwner")] = v.getLockOwner();
+            loaded[persister.getPropertyIndex("lockDate")] = v.getLockDate();
+            loaded[persister.getPropertyIndex("lockMachine")] = v.getLockMachine();
+        }
+    }
+
+    /** Closeable without a checked exception. */
+    public interface QuietScope extends AutoCloseable {
+        @Override
+        void close();
+    }
+
+    /** While open, update and new-version audit events are not written (the caller writes a more specific one). */
+    public QuietScope quietAudit() {
+        quietAudit++;
+        return () -> quietAudit--;
+    }
+
+    /** Needs this level on the object, else {@link AccessDeniedException}. Always passes with security off. */
+    public void requireLevel(Object o, AclLevel level) {
+        if (securityOn() && o != null && !getSecurityService().has(principal, unproxy(o), level)) {
+            throw new AccessDeniedException(level.name().toLowerCase(Locale.ROOT) + " access is required");
+        }
+    }
+
+    public boolean hasLevel(Object o, AclLevel level) {
+        return !securityOn() || o == null || getSecurityService().has(principal, unproxy(o), level);
+    }
+
+    public boolean hasPermit(Object o, ExtendedPermit permit) {
+        return !securityOn() || o == null || getSecurityService().hasPermit(principal, unproxy(o), permit);
+    }
+
+    private static Object unproxy(Object o) {
+        return o instanceof HibernateProxy hp ? hp.getHibernateLazyInitializer().getImplementation() : o;
+    }
+
+    /** The objects the principal may see only with BROWSE: the effective level of the principal on an object. */
+    public AclLevel effectiveLevel(Object o) {
+        return !securityOn() ? AclLevel.DELETE : getSecurityService().effectiveLevel(principal, unproxy(o));
+    }
+
+    /**
+     * Give an object another ACL. Needs the CHANGE_PERMISSION permit. Audited.
+     */
+    public void setAcl(VersionableObject vo, Acl acl) {
+        if (securityOn() && !hasPermit(vo, ExtendedPermit.CHANGE_PERMISSION)) {
+            throw new AccessDeniedException("change permission is required");
+        }
+        String before = vo.getAcl() == null ? null : vo.getAcl().getName();
+        vo.setAcl(acl);
+        authorizedOwnership.add(vo);
+        AuditService.record(this, AuditEvent.AclChange, vo, java.util.Map.of("from", String.valueOf(before),
+                "to", acl == null ? "null" : acl.getName()));
+    }
+
+    /** Change the owner of an object. Needs the CHANGE_OWNER permit. Audited. */
+    public void setOwner(VersionableObject vo, User owner) {
+        if (securityOn() && !hasPermit(vo, ExtendedPermit.CHANGE_OWNER)) {
+            throw new AccessDeniedException("change owner is required");
+        }
+        String before = vo.getOwner() == null ? null : vo.getOwner().getName();
+        vo.setOwner(owner);
+        authorizedOwnership.add(vo);
+        AuditService.record(this, AuditEvent.OwnerChange, vo, java.util.Map.of("from", String.valueOf(before),
+                "to", owner == null ? "null" : owner.getName()));
+    }
+
+    /**
+     * The audit trail of an object, oldest first. Needs BROWSE on the object and the {@code view_audit} permission
+     * (administrators have it).
+     */
+    public List<AuditEvent> listAudit(VersionableObject vo) {
+        requireLevel(vo, AclLevel.BROWSE);
+        if (securityOn() && !principal.isAdmin() && !hasViewAudit()) {
+            throw new AccessDeniedException("the view_audit permission is required");
+        }
+        return AuditService.list(this, vo.getGuid());
+    }
+
+    private boolean hasViewAudit() {
+        if (principal.isAnonymous() || principal.roles().isEmpty()) {
+            return false;
+        }
+        Long n = withoutAccessFilter(() -> createUnsecuredQuery(
+                "select count(p) from Role r join r.permissions p where lower(r.name) in :roles and p.name = :p", Long.class)
+                .setParameter("roles", principal.roles()).setParameter("p", AuditService.ViewAuditPermission).uniqueResult());
+        return n != null && n > 0;
+    }
+
+    /** Refuses HQL that names a credential property: nobody but system code reads them, not even administrators. */
+    private static final java.util.regex.Pattern CredentialProperty = java.util.regex.Pattern.compile(
+            "(?<![:\\w])(passwordHash|password|_password|activationToken)(?![\\w])", java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    static void rejectCredentialReferences(String hql) {
+        // literals may say anything; identifiers may not name a credential
+        String noLiterals = hql.replaceAll("'(?:[^']|'')*'", "''");
+        if (CredentialProperty.matcher(noLiterals).find()) {
+            throw new SecurityException("credential properties (passwordHash, password, activationToken) cannot be queried");
+        }
     }
 
     /**
@@ -371,6 +678,21 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
         return false;
     }
 
+    private void auditContentRead(Content c) {
+        try {
+            Content root = c;
+            int guard = 0;
+            while (root.getParentRendition() != null && guard++ < 16) {
+                root = root.getParentRendition();
+            }
+            List<VersionableObject> owners = root.getId() == null ? List.of() : withoutAccessFilter(() -> ownersOf(c.getId() != null ? c.getId() : -1L));
+            AuditService.recordRead(this, owners.isEmpty() ? null : owners.get(0),
+                    java.util.Map.of("content", String.valueOf(c.getGuid()), "name", String.valueOf(c.getOriginalFileName())));
+        } catch (RuntimeException e) {
+            Log.dmssession.error("could not audit a content read: %s", e.getMessage());
+        }
+    }
+
     private List<VersionableObject> ownersOf(Long contentId) {
         ensureSession();
         return m_session.createQuery("select vo from VersionableObject vo join vo.contents c where c.id = :id",
@@ -387,6 +709,7 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
         if (!canReadContent(c)) {
             throw new AccessDeniedException("content not readable");
         }
+        auditContentRead(c);
         return c.getContent();
     }
 
@@ -401,11 +724,29 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
         if (!canWrite(o)) {
             throw new AccessDeniedException("write not permitted");
         }
+        checkLock(o);
     }
 
     private void checkDelete(Object o) {
         if (!canDelete(o)) {
             throw new AccessDeniedException("delete not permitted");
+        }
+        checkLock(o);
+        Object t = unproxy(o);
+        if (securityOn() && t instanceof VersionableObject vo && vo.getParentVersion() == null
+                && !getSecurityService().hasPermit(principal, vo, ExtendedPermit.DELETE_OBJECT)) {
+            throw new AccessDeniedException("deleting the whole object needs the delete-object permit");
+        }
+    }
+
+    /** The check-out lock rule: while a version is checked out only its lock owner changes or deletes it. */
+    private void checkLock(Object o) {
+        Object t = unproxy(o);
+        if (t instanceof VersionableObject vo && vo.getId() != null) {
+            String owner = withoutAccessFilter(() -> m_session.createQuery(
+                    "select v.lockOwner from VersionableObject v where v.id = :id", String.class)
+                    .setParameter("id", vo.getId()).setHibernateFlushMode(org.hibernate.FlushMode.MANUAL).uniqueResult());
+            LockGuard.check(principal, vo.getGuid(), owner);
         }
     }
 
@@ -516,7 +857,58 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
             throw new AccessDeniedException("write not permitted");
         }
         addToCache(o);
-        m_session.persist(o);
+        if (o instanceof VersionableObject vo) {
+            persistVersionable(vo);
+        } else {
+            m_session.persist(o);
+        }
+    }
+
+    /**
+     * A new object or version: it gets an ACL and an owner (inherited, see AclService), then the version tree
+     * bookkeeping: CURRENT, and the create / new-version audit event.
+     */
+    private void persistVersionable(VersionableObject vo) {
+        // no auto flush: the caller may still be linking the version tree, and a flush now would see half of it
+        FlushMode previousMode = m_session.getHibernateFlushMode();
+        m_session.setHibernateFlushMode(FlushMode.MANUAL);
+        try {
+            boolean newVersion = vo.getParentVersion() != null;
+            VersionableObject parent = vo.getParentVersion();
+            if (newVersion && securityOn() && !principal.isSystem()) {
+                requireLevel(parent, AclLevel.VERSION);   // a new version needs VERSION on the version it continues
+            }
+            boolean continuesLine = newVersion && parent.getNextVersion() != null
+                    && com.hitorro.basedms.VersionTree.same(parent.getNextVersion(), vo);
+            Supplier<Boolean> wasCurrent = () -> LabelService.wasCurrentBeforeContinuation(this, parent);
+            boolean parentWasCurrent = continuesLine && withoutAccessFilter(wasCurrent);
+            withoutAccessFilter(() -> {
+                if (vo.getAcl() == null) {
+                    // with security off the system default is not applied: such objects stay "legacy" (realm rule), so
+                    // turning security on later does not hide them. A folder's or type's ACL is applied in any case.
+                    vo.setAcl(AclService.inheritFor(this, vo, securityOn()));
+                }
+                if (vo.getOwner() == null && !(vo instanceof User)) {
+                    vo.setOwner(AclService.userNamed(this, getUser()));
+                }
+            });
+            m_session.persist(vo);
+            if (vo instanceof User u && u.getOwner() == null) {
+                u.setOwner(u);   // a user owns itself
+                authorizedOwnership.add(u);
+            }
+            withoutAccessFilter(() -> {
+                if (!newVersion || parentWasCurrent || vo.isTakeCurrentOnPersist()) {
+                    LabelService.setCurrentInternal(this, vo);
+                }
+                if (quietAudit == 0) {
+                    AuditService.record(this, newVersion ? AuditEvent.NewVersion : AuditEvent.Create, vo,
+                            newVersion ? java.util.Map.of("from", String.valueOf(parent.getVersionLabel())) : null);
+                }
+            });
+        } finally {
+            m_session.setHibernateFlushMode(previousMode);
+        }
     }
 
     public void update(Object o) {
@@ -532,6 +924,7 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
 
     public void flush() {
         ensureSession();
+        inspectChanges(null);
         m_session.flush();
         syncMergedOriginals();
         m_session.clear();
@@ -571,43 +964,42 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
      */
     public Query createUnsecuredQuery(String query) {
         ensureSession();
-        return m_session.createQuery(query);
+        rejectAuditChanges(query);
+        return SecuredQuery.unfiltered(m_session.createQuery(query), this::runUnfiltered);
     }
 
     /** Typed form of {@link #createUnsecuredQuery(String)}. */
     public <T> Query<T> createUnsecuredQuery(String query, Class<T> resultType) {
         ensureSession();
-        return m_session.createQuery(query, resultType);
+        rejectAuditChanges(query);
+        return SecuredQuery.unfiltered(m_session.createQuery(query, resultType), this::runUnfiltered);
     }
 
     private <T> Query<T> secured(String hql, Class<T> type) {
+        rejectAuditChanges(hql);
         if (!securityOn()) {
             return type == null ? m_session.createQuery(hql) : m_session.createQuery(hql, type);
         }
-        SecurityService svc = getSecurityService();
-        String filtered = svc.applyReadFilter(hql, null, principal, this::entityHasRealm);
-        Query<T> q = type == null ? m_session.createQuery(filtered) : m_session.createQuery(filtered, type);
-        svc.bind(q, principal);
-        if (principal.isAdmin() && !principal.isAnonymous()) {
+        if (!principal.isSystem()) {
+            rejectCredentialReferences(hql);
+        }
+        // the dmsAccess Hibernate filter (enabled on this session) hides the rows the principal may not see, in the
+        // query, its subqueries and joins; the wrapper below judges what comes out as a second layer
+        Query<T> q = type == null ? m_session.createQuery(hql) : m_session.createQuery(hql, type);
+        if (principal.isSystem() || (principal.isAdmin() && !principal.isAnonymous())) {
             return q;
         }
         return SecuredQuery.wrap(q, this::canRead);
     }
 
-    /** Does the entity named in a from clause carry a realm (is it a VersionableObject)? Unknown names say yes. */
-    private boolean entityHasRealm(String name) {
-        Class<?> c = null;
-        try {
-            c = Class.forName(name, false, Thread.currentThread().getContextClassLoader());
-        } catch (ClassNotFoundException | LinkageError e) {
-            for (var et : m_session.getSessionFactory().getMetamodel().getEntities()) {
-                if (name.equals(et.getName())) {
-                    c = et.getJavaType();
-                    break;
-                }
-            }
+    private static final java.util.regex.Pattern AuditMutation = java.util.regex.Pattern.compile(
+            "^\\s*(update|delete)\\b.*\\bAuditEvent\\b", java.util.regex.Pattern.CASE_INSENSITIVE | java.util.regex.Pattern.DOTALL);
+
+    /** The audit trail is append-only: no HQL update or delete of it, from anyone. */
+    static void rejectAuditChanges(String hql) {
+        if (AuditMutation.matcher(hql).find()) {
+            throw new SecurityException("audit events are append-only");
         }
-        return c == null || VersionableObject.class.isAssignableFrom(c);
     }
 
     public AbstractIterator getIteratorFromQuery(HibernateQueryResultObjectAdapter adapter, String query, Object... vals) {
@@ -852,7 +1244,15 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
         }
         if (target instanceof VersionableObject vo) {
             // other versions may still point at this one (canonical/next/parent/branch)
-            vo.unlinkFromVersionTree(this);
+            var report = vo.unlinkFromVersionTreeReport(this);
+            Map<String, Object> details = new LinkedHashMap<>();
+            if (!report.droppedLabels().isEmpty()) {
+                details.put("droppedLabels", report.droppedLabels());
+            }
+            if (report.newCurrent() != null) {
+                details.put("currentMovedTo", report.newCurrent().getVersionLabel());
+            }
+            AuditService.record(this, AuditEvent.Delete, vo, details);
         }
         m_session.remove(target);
         markForRemoval(o);
@@ -1126,10 +1526,7 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
      */
     @Deprecated(since = "4.2.0")
     public String filtered(String hql, String rootAlias) {
-        if (!securityOn()) {
-            return hql;
-        }
-        return getSecurityService().applyReadFilter(hql, rootAlias, principal);
+        return hql;   // the dmsAccess Hibernate filter does this now
     }
 
     /**
@@ -1139,9 +1536,7 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
      */
     @Deprecated(since = "4.2.0")
     public void bindSecurity(Query q) {
-        if (securityOn()) {
-            getSecurityService().bind(q, principal);
-        }
+        // nothing to bind: the dmsAccess Hibernate filter does this now
     }
 
     private static final java.util.regex.Pattern EntityName = java.util.regex.Pattern.compile("[A-Za-z_][A-Za-z0-9_.]*");
@@ -1155,6 +1550,8 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
     }
 
     public void rollback() {
+        authorizedOwnership.clear();
+        updateAudited.clear();
         //TODO UPDATE
         //if (m_transaction != null && m_session != null && m_session.isConnected() && m_transaction.isActive())
 
@@ -1178,6 +1575,7 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
 
     public void commit() {
         if (m_transaction != null) {
+            inspectChanges(null);
             if (this.m_enableCache) {
                 //Console.println("Commit: %s", m_name);
             }
@@ -1271,6 +1669,7 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
             }
             // TODO Switch off cache??
             m_session.setCacheMode(CacheMode.IGNORE);
+            applyAccessFilter();
             CacheMode cm = m_session.getCacheMode();
             // ensure that the transaction is null before we go any further!
             if (m_transaction != null) {
@@ -1409,6 +1808,7 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
         if (managed != o) {
             m_mergedOriginals.put(managed, o);
         }
+        inspectChanges(managed);
         return managed;
     }
 
@@ -1515,6 +1915,72 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
         return m_throwable;
     }
 
+    private static final Set<String> BookkeepingProperties = Set.of("modifiedDate", "nextVersion", "branchVersion",
+            "parentVersion", "canonical", "canonicalGuid", "versionStamp", "commitCount", "stale", "isIndexed", "indexName",
+            "shouldIndex", "identityHash");
+    private static final Set<String> LockProperties = Set.of("lockOwner", "lockDate", "lockMachine");
+    private static final Set<String> OwnershipProperties = Set.of("acl", "owner");
+
+    /**
+     * Look at the versionable objects of this session that have unsaved changes (all of them, or just {@code only}):
+     * the check-out lock rule applies, the lock columns and the ACL and owner may only change through the check-out
+     * service and {@link #setAcl}/{@link #setOwner}, and an {@code update} audit event is written for the change. A
+     * refused change is undone (the entity is refreshed) before the exception is thrown, so a caller that goes on
+     * and commits does not write it. Writes a Hibernate auto-flush made earlier in the transaction are not seen here.
+     */
+    private void inspectChanges(Object only) {
+        if (m_session == null || !m_session.isOpen()) {
+            return;
+        }
+        SessionImplementor si = m_session.unwrap(SessionImplementor.class);
+        var entries = si.getPersistenceContextInternal().reentrantSafeEntityEntries();
+        List<AuditEvent> events = new ArrayList<>();
+        for (var e : entries) {
+            Object entity = e.getKey();
+            if (!(entity instanceof VersionableObject vo) || (only != null && entity != only)) {
+                continue;
+            }
+            var entry = e.getValue();
+            if (entry.getStatus() != org.hibernate.engine.spi.Status.MANAGED || entry.getLoadedState() == null) {
+                continue;
+            }
+            EntityPersister persister = entry.getPersister();
+            int[] dirty = persister.findDirty(persister.getValues(entity), entry.getLoadedState(), entity, si);
+            if (dirty == null || dirty.length == 0) {
+                continue;
+            }
+            String[] names = persister.getPropertyNames();
+            List<String> changed = new ArrayList<>();
+            for (int i : dirty) {
+                changed.add(names[i]);
+            }
+            try {
+                if (!principal.isSystem()) {
+                    // the lock rule uses the lock owner as it was loaded
+                    Object loadedLock = entry.getLoadedState()[persister.getPropertyIndex("lockOwner")];
+                    LockGuard.check(principal, vo.getGuid(), loadedLock == null ? null : loadedLock.toString());
+                    if (changed.stream().anyMatch(LockProperties::contains)) {
+                        throw new AccessDeniedException("the check-out lock is changed by check-out and check-in only");
+                    }
+                    if (securityOn() && changed.stream().anyMatch(OwnershipProperties::contains)
+                            && !authorizedOwnership.contains(vo) && !principal.isAdmin()) {
+                        throw new AccessDeniedException("the ACL and the owner are changed with setAcl and setOwner");
+                    }
+                }
+            } catch (RuntimeException ex) {
+                m_session.refresh(entity);
+                throw ex;
+            }
+            changed.removeIf(n -> BookkeepingProperties.contains(n) || LockProperties.contains(n) || OwnershipProperties.contains(n));
+            if (!changed.isEmpty() && quietAudit == 0 && updateAudited.add(vo)) {
+                events.add(AuditService.event(this, AuditEvent.Update, vo, Map.of("changed", changed)));
+            }
+        }
+        for (AuditEvent ev : events) {
+            m_session.persist(ev);
+        }
+    }
+
     class DMSSessionInterceptor implements Interceptor {
         private DMSSession m_sess;
 
@@ -1524,6 +1990,7 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
 
         @Override
         public void postFlush(java.util.Iterator<Object> iterator) {
+            m_sess.updateAudited.clear();
             if (iterator != null) {
                 while (iterator.hasNext()) {
                     Object bt = iterator.next();

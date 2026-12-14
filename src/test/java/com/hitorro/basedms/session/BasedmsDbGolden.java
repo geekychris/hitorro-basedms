@@ -40,7 +40,16 @@ public final class BasedmsDbGolden {
             ContentType.class, User.class, Role.class, Permission.class, Store.class, Extension.class,
             DomainInfo.class, NamedLongEntry.class, RssFeedIn.class, ScheduledJob.class,
             WorkFlowItem.class, WorkFlowItemEntry.class, OutstandingWorkflowItem.class,
+            Acl.class, AclEntry.class, VersionLabel.class, AuditEvent.class,
     };
+
+    /** Tables added in 4.3.0: ACLs, version labels, the audit trail. Not in the rows 3.1.2 wrote or reads. */
+    public static final Set<String> AddedIn430Tables = Set.of("acl", "acl_entry", "version_label", "audit_event");
+    /** Nullable columns added to versionable_object in 4.3.0. */
+    public static final Set<String> AddedIn430VersionableObjectColumns = Set.of("owner_id", "acl_id", "lockowner", "lockdate", "lockmachine");
+
+    /** Fields added to VersionableObject in 4.3.0 (not part of the 3.1.2 state this dump compares). */
+    public static final Set<String> AddedIn430Fields = Set.of("acl", "owner", "lockOwner", "lockDate", "lockMachine", "takeCurrentOnPersist");
 
     /** Columns whose value is the wall-clock time of the write (differ between any two runs). */
     public static final Set<String> CLOCK_COLUMNS = Set.of("creationdate", "modifieddate", "authoreddate");
@@ -194,6 +203,9 @@ public final class BasedmsDbGolden {
         Map<String, String> out = new TreeMap<>();
         List<String> tables = tables(c);
         for (String t : tables) {
+            if (AddedIn430Tables.contains(t.toLowerCase())) {
+                continue;   // not part of what 3.1.2 wrote (additive 4.3.0 tables, covered by their own tests)
+            }
             List<String> rows = new ArrayList<>();
             try (Statement st = c.createStatement(); ResultSet rs = st.executeQuery("select * from " + t)) {
                 ResultSetMetaData md = rs.getMetaData();
@@ -201,6 +213,9 @@ public final class BasedmsDbGolden {
                     TreeMap<String, String> cols = new TreeMap<>();
                     for (int k = 1; k <= md.getColumnCount(); k++) {
                         String name = md.getColumnLabel(k).toLowerCase();
+                        if (t.equalsIgnoreCase("versionable_object") && AddedIn430VersionableObjectColumns.contains(name)) {
+                            continue;   // additive nullable 4.3.0 columns: owner, acl and the check-out lock
+                        }
                         cols.put(name, cell(rs, k, md.getColumnType(k), maskClock && CLOCK_COLUMNS.contains(name)));
                     }
                     StringBuilder sb = new StringBuilder();
@@ -430,6 +445,7 @@ public final class BasedmsDbGolden {
         for (Class<?> c = o.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
             for (Field f : c.getDeclaredFields()) {
                 if (Modifier.isStatic(f.getModifiers()) || Modifier.isTransient(f.getModifiers())) continue;
+                if (AddedIn430Fields.contains(f.getName()) && f.getDeclaringClass() == VersionableObject.class) continue;
                 fields.add(f);
             }
         }
@@ -485,6 +501,7 @@ public final class BasedmsDbGolden {
         for (Class<?> c = o.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
             for (Field f : c.getDeclaredFields()) {
                 if (Modifier.isStatic(f.getModifiers())) continue;
+                if (AddedIn430Fields.contains(f.getName()) && f.getDeclaringClass() == VersionableObject.class) continue;
                 fields.add(f);
             }
         }

@@ -148,4 +148,12 @@ class RealmSecurityServiceTest {
         assertTrue(p.isAdmin());
         assertNull(p.realm());
     }
+
+    @Test
+    void theAclServiceLeavesTheQueryAloneBecauseTheHibernateFilterDoesTheWork() {
+        // since 4.3.0 the dmsAccess Hibernate filter does what the HQL rewriting did
+        String hql = "from VersionableObject s where s.id = :id order by s.id";
+        assertSame(hql, AclSecurityService.INSTANCE.applyReadFilter(hql, "s", alice));
+        assertSame(hql, AclSecurityService.INSTANCE.applyReadFilter(hql, null, DMSPrincipal.ANONYMOUS));
+    }
 }

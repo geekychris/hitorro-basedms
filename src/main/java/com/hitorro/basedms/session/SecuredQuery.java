@@ -36,6 +36,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 /**
@@ -106,6 +107,49 @@ final class SecuredQuery {
                     return m.invoke(target, args);
                 } catch (InvocationTargetException e) {
                     throw e.getCause();
+                }
+            }
+        };
+        return (Query<T>) Proxy.newProxyInstance(SecuredQuery.class.getClassLoader(), interfacesOf(target.getClass()), h);
+    }
+
+    /**
+     * Wraps a query so that the methods that run it execute with the access filter off ({@code
+     * DMSSession.createUnsecuredQuery}). A Hibernate filter applies when the query is executed, not when it is
+     * created, so the switch has to surround the execution.
+     */
+    @SuppressWarnings("unchecked")
+    static <T> Query<T> unfiltered(Query<T> target, java.util.function.Function<Supplier<Object>, Object> runner) {
+        InvocationHandler h = (proxy, m, args) -> {
+            String name = m.getName();
+            if (m.getDeclaringClass() == Object.class) {
+                return switch (name) {
+                    case "equals" -> proxy == args[0];
+                    case "hashCode" -> System.identityHashCode(proxy);
+                    default -> target.toString();
+                };
+            }
+            Supplier<Object> call = () -> {
+                try {
+                    Object r = m.invoke(target, args);
+                    return r instanceof Stream<?> st ? st.toList().stream() : r;   // materialise inside the switch
+                } catch (InvocationTargetException e) {
+                    if (e.getCause() instanceof RuntimeException re) {
+                        throw re;
+                    }
+                    throw new IllegalStateException(e.getCause());
+                } catch (IllegalAccessException e) {
+                    throw new IllegalStateException(e);
+                }
+            };
+            switch (name) {
+                case "list", "getResultList", "stream", "getResultStream", "uniqueResult", "uniqueResultOptional",
+                     "getSingleResult", "getSingleResultOrNull", "executeUpdate", "scroll" -> {
+                    return runner.apply(call);
+                }
+                default -> {
+                    Object r = call.get();
+                    return r == target ? proxy : r;
                 }
             }
         };

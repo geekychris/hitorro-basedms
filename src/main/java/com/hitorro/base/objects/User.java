@@ -92,6 +92,7 @@ public class User extends VersionableObject {
     private String _emailAddress;
     
     @ManyToMany(fetch = FetchType.LAZY)
+    // no collection filter: the target is a versionable object, which the entity-level dmsAccess filter covers in every join
     @JoinTable(
         name = "user_role",
         joinColumns = @JoinColumn(name = "user_id"),
@@ -104,6 +105,29 @@ public class User extends VersionableObject {
     
     @Column(name = "activationToken", length = 80)
     private String activationToken;
+
+    /**
+     * Set when the entity was loaded by a session that is not a system session (security on). The credential fields
+     * keep their values, so Hibernate's dirty check never sees a change and cannot write null over the stored hash,
+     * but the getters and the serialized form return null.
+     */
+    @Transient
+    private transient boolean credentialsMasked;
+
+    /**
+     * Hides the credentials of this entity from callers (see the field). Called by the load listener for sessions
+     * that are not system sessions; not for application code.
+     */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public void maskCredentials() {
+        credentialsMasked = true;
+    }
+
+    /** True if {@link #getPasswordHash()} and {@link #getActivationToken()} are hidden on this instance. */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public boolean isCredentialsMasked() {
+        return credentialsMasked;
+    }
 
     public User() {
         _roles = new HashSet<Role>();
@@ -182,6 +206,7 @@ public class User extends VersionableObject {
      * @deprecated plaintext passwords are not readable
      */
     @Deprecated
+    @com.fasterxml.jackson.annotation.JsonIgnore
     public String getPassword() {
         return null;
     }
@@ -394,7 +419,7 @@ public class User extends VersionableObject {
             throws IOException, StoreException {
         os.writeInt(getSerializationVersion());
         super.serialize(os);
-        os.writeString(passwordHash);
+        os.writeString(getPasswordHash());
         os.writeString(getActivationToken());
         os.writeString(name);
         os.writeString(_displayName);
@@ -440,20 +465,43 @@ public class User extends VersionableObject {
         return SerializationVersion;
     }
 
+    /**
+     * The stored hash. Credentials never leave the DMS: no query, REST view or JSON form carries this. Only the
+     * authentication code (see {@link #authenticate}) and the commands listed in {@code QueryPathGuardTest} call it.
+     */
+    @com.fasterxml.jackson.annotation.JsonIgnore
     public String getPasswordHash() {
-        return passwordHash;
+        return credentialsMasked ? null : passwordHash;
     }
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
     public void setPasswordHash(String passwordHash) {
         this.passwordHash = passwordHash;
     }
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
     public String getActivationToken() {
-        return activationToken;
+        return credentialsMasked ? null : activationToken;
     }
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
     public void setActivationToken(String activationToken) {
         this.activationToken = activationToken;
+    }
+
+    /**
+     * Authenticate a user by name and password. Needs a system session: it is the only place besides the commands that
+     * reads the credential, so no caller needs {@link #getPasswordHash()}.
+     *
+     * @return the user, or null if the name or password is wrong
+     * @throws SecurityException if the session is not a system session
+     */
+    public static User authenticate(DMSSession system, String name, String raw) {
+        if (system == null || !system.isSystemSession()) {
+            throw new SecurityException("authenticate is for system sessions only");
+        }
+        User u = getUserForName(system, name);
+        return u != null && u.checkPassword(raw) ? u : null;
     }
 
     /**

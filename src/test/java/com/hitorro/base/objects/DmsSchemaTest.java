@@ -39,6 +39,7 @@ class DmsSchemaTest {
             ContentType.class, User.class, Role.class, Permission.class, Store.class, Extension.class,
             DomainInfo.class, NamedLongEntry.class, RssFeedIn.class, ScheduledJob.class,
             WorkFlowItem.class, WorkFlowItemEntry.class, OutstandingWorkflowItem.class,
+            Acl.class, AclEntry.class, VersionLabel.class, AuditEvent.class,
     };
 
     private SessionFactory sessionFactory;

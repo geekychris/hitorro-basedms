@@ -21,15 +21,19 @@
  */
 package com.hitorro.basedms.security;
 
+import com.hitorro.base.objects.AclLevel;
 import com.hitorro.base.objects.Content;
+import com.hitorro.base.objects.ExtendedPermit;
 import com.hitorro.base.objects.VersionableObject;
+import com.hitorro.basedms.exceptions.AccessDeniedException;
 import org.hibernate.query.Query;
 
 /**
  * The one place that decides who may see and change what. Everything that reads, lists or streams DMS data calls it:
  * GuidAccessor, the DMSSession query methods, Container queries, DMSQueryIterator, content reads and the servlet.
  * <p/>
- * Phase 1 keeps the realm rules ({@link RealmSecurityService}); later phases swap in ACLs behind the same interface.
+ * Since 4.3.0 {@link AclSecurityService} decides by per-object ACLs ({@link RealmSecurityService} keeps the phase 1 realm
+ * rules for reference).
  * A session whose security model is disabled uses {@link OpenSecurityService}.
  */
 public interface SecurityService {
@@ -48,33 +52,60 @@ public interface SecurityService {
     boolean canRead(DMSPrincipal principal, Content content, VersionableObject owner);
 
     /**
-     * Add this principal's visibility condition to an HQL query: a predicate on the root entity, inserted before
-     * {@code group by / having / order by}, combined with an existing {@code where} by {@code and}. The condition
-     * uses named parameters that {@link #bind(Query, DMSPrincipal)} sets, so values never enter the query text. HQL
-     * cannot be rewritten once a Query exists, which is why this works on the string.
-     *
-     * @param hql       the query, with or without a select clause
-     * @param rootAlias the alias of the root entity, or null to detect it (or use none if the query has none)
+     * The access level the principal has on an object: the maximum over the matching entries of its ACL (user, any of
+     * its roles, owner, world); administrators and the system have DELETE. The default derives it from the three
+     * {@code can*} methods.
      */
-    String applyReadFilter(String hql, String rootAlias, DMSPrincipal principal);
+    default AclLevel effectiveLevel(DMSPrincipal principal, Object object) {
+        if (canDelete(principal, object)) {
+            return AclLevel.DELETE;
+        }
+        if (canWrite(principal, object)) {
+            return AclLevel.WRITE;
+        }
+        return canRead(principal, object) ? AclLevel.READ : AclLevel.NONE;
+    }
 
-    /**
-     * Entity-aware form used by {@code DMSSession.createQuery}: like {@link #applyReadFilter(String, String,
-     * DMSPrincipal)}, but a root entity for which {@code hasRealm} is false (an entity without a realm column, such
-     * as a token or a store) gets no predicate, because Hibernate would reject it. Such rows are still judged by
-     * {@link #canRead(DMSPrincipal, Object)} on the way out. An implementation must throw {@link SecurityException}
-     * for HQL it cannot rewrite safely (set operations, unbalanced text, an un-aliased root next to a join) rather
-     * than return it unfiltered.
-     *
-     * @param hasRealm tells whether an entity name from the from clause has a realm to filter on
-     */
-    default String applyReadFilter(String hql, String rootAlias, DMSPrincipal principal,
-                                   java.util.function.Predicate<String> hasRealm) {
-        return applyReadFilter(hql, rootAlias, principal);
+    default boolean has(DMSPrincipal principal, Object object, AclLevel level) {
+        return effectiveLevel(principal, object).atLeast(level);
+    }
+
+    /** Does an entry that matches the principal carry this extended permit? Administrators have all of them. */
+    default boolean hasPermit(DMSPrincipal principal, Object object, ExtendedPermit permit) {
+        return principal != null && !principal.isAnonymous() && principal.isAdmin();
     }
 
     /**
-     * Set the parameters {@link #applyReadFilter} introduced.
+     * @throws AccessDeniedException if the principal has less than {@code level} on the object
      */
-    void bind(Query<?> query, DMSPrincipal principal);
+    default void requireLevel(DMSPrincipal principal, Object object, AclLevel level) {
+        if (!has(principal, object, level)) {
+            throw new AccessDeniedException(level.name().toLowerCase(java.util.Locale.ROOT) + " access is required");
+        }
+    }
+
+    /**
+     * @deprecated since 4.3.0 the visibility condition is a Hibernate filter ({@link AccessFilter}) that Hibernate
+     * applies to every reference of an entity in a query, so the HQL is no longer rewritten. Returns the query as is.
+     */
+    @Deprecated
+    default String applyReadFilter(String hql, String rootAlias, DMSPrincipal principal) {
+        return hql;
+    }
+
+    /**
+     * @deprecated see {@link #applyReadFilter(String, String, DMSPrincipal)}; returns the query as is.
+     */
+    @Deprecated
+    default String applyReadFilter(String hql, String rootAlias, DMSPrincipal principal,
+                                   java.util.function.Predicate<String> hasRealm) {
+        return hql;
+    }
+
+    /**
+     * @deprecated nothing to bind any more, see {@link #applyReadFilter(String, String, DMSPrincipal)}
+     */
+    @Deprecated
+    default void bind(Query<?> query, DMSPrincipal principal) {
+    }
 }
