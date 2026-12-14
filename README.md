@@ -233,3 +233,10 @@ columns as Hibernate's defaults. Without `HibernateService` in `services`, hitor
 ## License
 
 See LICENSE file for details.
+
+## Database test matrix
+
+Tests run on H2; the `*PostgresTest` classes also run on PostgreSQL and the `*MySqlTest` classes on MySQL.
+PostgreSQL uses `TEST_DATABASE_URL` (`postgres://user:<password>@host:port/db`) when set, with a fresh database
+per test class and no Docker, otherwise a Testcontainer, otherwise the tests skip (or fail with
+`REQUIRE_TEST_DATABASE=1`). MySQL needs Docker. See [AGENTS.md](AGENTS.md).
