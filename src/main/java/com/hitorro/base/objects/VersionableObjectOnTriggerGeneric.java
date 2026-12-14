@@ -49,11 +49,12 @@ public class VersionableObjectOnTriggerGeneric implements OnTrigger {
                     // the canonical guid before we get to fire this trigger.
                     so.setCanonicalGuid(so.getGuid());
                     so.setCanonical(so);
-                    if (StringUtil.nullOrEmptyOrBlankString(so.getIndexName())) {
-                        Store store = StoreUtil.getDefaultStore();
-                        if (store != null) {
-                            so.setIndexName(store.getName());
-                        }
+                }
+                // a new root (VersionableObject.ensureGuidBeforePersist may have made it its own canonical already)
+                if (so.getGuid().equals(so.getCanonicalGuid()) && StringUtil.nullOrEmptyOrBlankString(so.getIndexName())) {
+                    Store store = StoreUtil.getDefaultStore();
+                    if (store != null) {
+                        so.setIndexName(store.getName());
                     }
                 }
             }

@@ -29,6 +29,13 @@ Changed / deprecated
   (`HibernateUtil.setReadCommittedByDefault`). On MySQL, whose default is REPEATABLE READ, the re-reads after a row lock
   (branch numbers, labels) saw a stale snapshot and a refused check-out kept the row locked. A SessionFactory handed
   over by Spring (hitorro-spring-boot's bridge) keeps its own pool's setting: on MySQL, set READ COMMITTED there.
+- Fixed: on a fresh database the start-up `Phase2Migration` failed ("NULL not allowed for column CANONICALGUID"):
+  it runs inside `HibernateService.init`, before `BaseDMSService` is initialized, so the BeforePersist trigger that
+  makes a new root its own canonical version did not run for the `view_audit` permission. A new root version now gets
+  `canonicalGuid`/`canonical` on persist whenever it has a guid, trigger or not.
+- The support entities (`Acl`, `AclEntry`, `VersionLabel`, `AuditEvent`) are not DMS types and need no type
+  definitions in an application's config; the Hibernate listeners no longer ask the TypeManager about them (which
+  logged "No type found for class ... trying to execute trigger" on every load and persist).
 
 Upgrade
 - New tables `acl`, `acl_entry`, `version_label`, `audit_event` and new columns on `versionable_object` (owner, acl, lock).

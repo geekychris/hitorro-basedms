@@ -62,7 +62,9 @@ public class HTHibernateOnSaveListener implements MergeEventListener {
     public static void beforeSave(Object o) {
         if (o == null) return;
         invokePrePersistCallbacks(o);
-        TypeManager.executeTrigger(OnTrigger.TriggerType.BeforeSave, o, true);
+        if (!com.hitorro.basedms.db.SupportEntities.is(o)) {
+            TypeManager.executeTrigger(OnTrigger.TriggerType.BeforeSave, o, true);
+        }
     }
 
     private static void invokePrePersistCallbacks(Object entity) {
