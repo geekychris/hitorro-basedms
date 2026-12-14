@@ -416,6 +416,40 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
         m_session.flush();
     }
 
+    private static final String TakeLockSql =
+            "update versionable_object set lockOwner = ?, lockDate = ?, lockMachine = ? where system_id = ? and lockOwner is null";
+    private static final String SetLockSql =
+            "update versionable_object set lockOwner = ?, lockDate = ?, lockMachine = ? where system_id = ?";
+
+    /**
+     * Take the check-out lock of a version if nobody holds it: one conditional statement, so of several callers racing
+     * for it exactly one gets 1 back. (An HQL bulk update on this joined hierarchy goes through a temporary table in two
+     * steps and would not be atomic.) Used by CheckoutService only.
+     *
+     * @return 1 if the lock is now ours, 0 if somebody else holds it
+     */
+    public int takeLock(Long versionId, String owner, Date date, String machine) {
+        return writeLock(TakeLockSql, versionId, owner, date, machine);
+    }
+
+    /** Set or clear the lock columns of a version (owner null clears). Used by CheckoutService only. */
+    public int setLock(Long versionId, String owner, Date date, String machine) {
+        return writeLock(SetLockSql, versionId, owner, date, machine);
+    }
+
+    private int writeLock(String sql, Long id, String owner, Date date, String machine) {
+        ensureSession();
+        return m_session.doReturningWork(c -> {
+            try (java.sql.PreparedStatement ps = c.prepareStatement(sql)) {
+                ps.setString(1, owner);
+                ps.setTimestamp(2, date == null ? null : new java.sql.Timestamp(date.getTime()));
+                ps.setString(3, machine);
+                ps.setLong(4, id);
+                return ps.executeUpdate();
+            }
+        });
+    }
+
     /**
      * After a bulk update changed the lock columns of a version in the database: tell Hibernate the entity's lock
      * values are the persisted ones, so it does not treat them as an unsaved change.
@@ -672,7 +706,7 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
         if (t instanceof VersionableObject vo && vo.getId() != null) {
             String owner = withoutAccessFilter(() -> m_session.createQuery(
                     "select v.lockOwner from VersionableObject v where v.id = :id", String.class)
-                    .setParameter("id", vo.getId()).uniqueResult());
+                    .setParameter("id", vo.getId()).setHibernateFlushMode(org.hibernate.FlushMode.MANUAL).uniqueResult());
             LockGuard.check(principal, vo.getGuid(), owner);
         }
     }

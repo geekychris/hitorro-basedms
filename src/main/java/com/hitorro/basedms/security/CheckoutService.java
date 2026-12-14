@@ -42,9 +42,6 @@ import java.util.Map;
 public final class CheckoutService {
     public enum Kind { MAJOR, MINOR, SAME }
 
-    private static final String TakeLock =
-            "update VersionableObject v set v.lockOwner = :o, v.lockDate = :d, v.lockMachine = :m where v.id = :id and v.lockOwner is null";
-
     private CheckoutService() {
     }
 
@@ -63,9 +60,7 @@ public final class CheckoutService {
         }
         String me = lockName(session);
         Date now = new Date();
-        int n = session.createUnsecuredQuery(TakeLock)
-                .setParameter("o", me).setParameter("d", now).setParameter("m", machine).setParameter("id", version.getId())
-                .executeUpdate();
+        int n = session.takeLock(version.getId(), me, now, machine);
         if (n == 0) {
             throw new ObjectLockedException(version.getGuid(), currentLockOwner(session, version));
         }
@@ -100,6 +95,11 @@ public final class CheckoutService {
                 result = kind == Kind.MAJOR ? version.createMajorVersion() : version.createMinorVersion();
                 replaceContent(result, newContent);
                 result.applyLock(null, null, null);
+                if (result.getGuid() == null) {
+                    // normally the BeforePersist trigger gives a new version its guid
+                    result.setGuid(com.hitorro.base.typesystem.GuidBaseType.computeGuid(
+                            com.hitorro.util.typesystem.TypeManager.getTypeManager().getTypeForClass(result.getClass())));
+                }
                 session.persist(result);   // copies acl and owner, moves CURRENT from the old version
             }
             release(session, version);
@@ -157,16 +157,13 @@ public final class CheckoutService {
     }
 
     private static void release(DMSSession session, VersionableObject version) {
-        session.createUnsecuredQuery("update VersionableObject v set v.lockOwner = null, v.lockDate = null, v.lockMachine = null where v.id = :id")
-                .setParameter("id", version.getId()).executeUpdate();
+        session.setLock(version.getId(), null, null, null);
         version.applyLock(null, null, null);
         session.markLockPersisted(version);
     }
 
     private static void lockTo(DMSSession session, VersionableObject version, String owner, Date date, String machine) {
-        session.createUnsecuredQuery("update VersionableObject v set v.lockOwner = :o, v.lockDate = :d, v.lockMachine = :m where v.id = :id")
-                .setParameter("o", owner).setParameter("d", date).setParameter("m", machine).setParameter("id", version.getId())
-                .executeUpdate();
+        session.setLock(version.getId(), owner, date, machine);
         version.applyLock(owner, date, machine);
         session.markLockPersisted(version);
     }
