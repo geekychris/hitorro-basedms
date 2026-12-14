@@ -1,5 +1,15 @@
 # Release notes
 
+## 4.3.1
+
+Fixed
+- Folder listing (`Container.getList()`, `getIterator()`, `getQuery()`) failed with "Ambiguous unqualified attribute
+  reference 'id'". Since phase 1 (4.1.0, HITORRO-74) the `orderBy` given to `Container(Class, String)` is applied (before, a format bug dropped
+  it), and `Folder` and `Forum` pass `"id"`; next to the join on the container a bare `id` is ambiguous, so Hibernate
+  refused every folder or forum listing, with security on or off. Unqualified order-by attributes are now qualified with
+  the contained object's alias (`s.id`), and a container whose stored query has the unqualified form (created by
+  4.3.0) is corrected when the query is built. Listings are ordered by the contained object's id.
+
 ## 4.3.0 (HITORRO-75, DMS phase 2)
 
 New
