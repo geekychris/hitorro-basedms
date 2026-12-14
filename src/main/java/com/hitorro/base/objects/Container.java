@@ -73,27 +73,64 @@ public class Container extends VersionableObject {
             java.util.regex.Pattern.compile("[A-Za-z_][A-Za-z0-9_.]*(\\s+(asc|desc))?(\\s*,\\s*[A-Za-z_][A-Za-z0-9_.]*(\\s+(asc|desc))?)*",
                     java.util.regex.Pattern.CASE_INSENSITIVE);
 
+    /** The default query a container is created with, optionally followed by " order by ...". */
+    private static final java.util.regex.Pattern DefaultQueryWithOrderBy = java.util.regex.Pattern.compile(
+            "(from [A-Za-z_][A-Za-z0-9_.$]* s join s\\.containers c where c\\.id = :id) order by (.+)");
+
     /**
-     * @param orderBy attribute names with optional asc/desc, comma separated, e.g. {@code "s.title desc"}; null or
-     *                empty for none. Anything else is rejected, since it ends up in the query text.
+     * @param orderBy attribute names with optional asc/desc, comma separated, e.g. {@code "title desc"} or
+     *                {@code "s.title desc"}; null or empty for none. An unqualified name is taken as an attribute of
+     *                the contained object ({@code s}). Anything else is rejected, since it ends up in the query text.
      */
     public Container(Class minimimalClassConstraint, String orderBy) {
         String base = Fmt.S("from %s s join s.containers c where c.id = :id", minimimalClassConstraint.getCanonicalName());
         if (orderBy == null || orderBy.isBlank()) {
             queryString = base;
         } else if (OrderBy.matcher(orderBy.strip()).matches()) {
-            queryString = base + " order by " + orderBy.strip();
+            queryString = base + " order by " + qualifyOrderBy(orderBy.strip());
         } else {
             throw new IllegalArgumentException("invalid orderBy: " + orderBy);
         }
     }
 
+    /**
+     * Prefix every unqualified attribute in an order-by list with the contained object's alias {@code s}. The query
+     * joins the container ({@code c}), so a bare {@code id} is ambiguous and Hibernate refuses the whole query
+     * ("Ambiguous unqualified attribute reference 'id'"). Folder and Forum order by {@code "id"}.
+     */
+    static String qualifyOrderBy(String orderBy) {
+        StringBuilder out = new StringBuilder();
+        for (String term : orderBy.split(",")) {
+            String t = term.strip();
+            if (out.length() > 0) {
+                out.append(", ");
+            }
+            out.append(t.indexOf('.') < 0 ? "s." + t : t);
+        }
+        return out.toString();
+    }
+
+    /**
+     * The stored query, with the order-by of a default query qualified. Containers created by 4.3.0 stored
+     * {@code "... where c.id = :id order by id"}; this repairs those rows when they are read back.
+     */
+    String effectiveQueryString() {
+        if (queryString == null) {
+            return null;
+        }
+        java.util.regex.Matcher m = DefaultQueryWithOrderBy.matcher(queryString.strip());
+        if (m.matches() && OrderBy.matcher(m.group(2).strip()).matches()) {
+            return m.group(1) + " order by " + qualifyOrderBy(m.group(2).strip());
+        }
+        return queryString;
+    }
+
     public Query getQuery(BaseSession sess) {
-        return getQuery(sess, queryString);
+        return getQuery(sess, effectiveQueryString());
     }
 
     public Query getQueryWithAppend(DMSSession sess, String appendMe) {
-        return getQuery(sess, StringUtil.strcat(queryString, " ", appendMe));
+        return getQuery(sess, StringUtil.strcat(effectiveQueryString(), " ", appendMe));
     }
 
     public Query getQuery(BaseSession sess, String queryString) {
