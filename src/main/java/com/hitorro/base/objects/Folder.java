@@ -43,7 +43,10 @@ import java.util.List;
  * Basic, raw, container of arbitrary objects. This kind of container is used in our current rudimentary workflow.
  */
 @Entity
-@Table(name = "Folder")
+@Table(name = "Folder", indexes = {
+        @jakarta.persistence.Index(name = "folder_path_hash_uq", columnList = "path_hash", unique = true),
+        @jakarta.persistence.Index(name = "folder_path_idx", columnList = "path"),
+        @jakarta.persistence.Index(name = "folder_parent_idx", columnList = "parent_folder_id")})
 @PrimaryKeyJoinColumn(name = "system_id")
 @TypeClassMetaInfo(shortTypeName = TypeClassMetaInfo.Folder,
         isView = false,
@@ -53,13 +56,29 @@ import java.util.List;
         views = {@ViewClassReference(name = ViewClassReference.ListView, viewClass = Folder.FolderListView.class),
                 @ViewClassReference(name = ViewClassReference.EditView, viewClass = Folder.FolderEditView.class)})
 public class Folder extends Container {
-    public static final int SerializationVersion = 1;
+    public static final int SerializationVersion = 2;
+    /** Longest folder name, and longest materialised path (kept under the index key limit of MySQL, utf8mb4). */
+    public static final int MaxNameLength = 255;
+    public static final int MaxPathLength = 700;
     private static final String FolderForNameQuery = "select bl from " + Folder.class.getName() + " as bl where name = :name";
     private static final String FolderForNameIsRootQuery = "select bl from " + Folder.class.getName() + " as bl where name = :name and isRootLevel=true";
     private static final String AllFolderNamesQuery = "select bl.folderName from " + Folder.class.getName() + " as bl";
     
-    @Column(name = "name", length = 20, nullable = false)
+    @Column(name = "name", length = 255, nullable = false)
     private String name;
+
+    /** The folder this one is in; null for a cabinet (top level). For a folder this is also its owningContainer. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "parent_folder_id")
+    private Folder parentFolder;
+
+    /** Materialised path, e.g. {@code /Projects/Hitorro/Specs}. Maintained by FolderService only. */
+    @Column(name = "path", length = 700)
+    private String path;
+
+    /** SHA-256 (hex) of the lower-cased path: unique among live folders, null on superseded versions. */
+    @Column(name = "path_hash", length = 64)
+    private String pathHash;
     
     @Column(name = "isRootLevel")
     private boolean isRootLevel;
@@ -119,6 +138,10 @@ public class Folder extends Container {
         super.copy(orig);
         Folder other = (Folder) orig;
         name = other.name;
+        parentFolder = other.parentFolder;
+        path = other.path;
+        // pathHash stays null: the live row holds it (see FolderService.supersede)
+        pathHash = null;
     }
 
     public void delete(DMSSession session) {
@@ -133,6 +156,50 @@ public class Folder extends Container {
 
     public void setName(String folderName) {
         name = folderName;
+    }
+
+    /**
+     * A new root object needs a guid and itself as canonical version. The BeforePersist trigger does this in an
+     * application; this does it when that trigger did not run (FolderService.createFolder).
+     */
+    public void initIdentityIfMissing() {
+        if (getGuid() == null) {
+            setGuid(com.hitorro.util.typesystem.TypeManager.getTypeManager().getTypeForClass(Folder.class).getName()
+                    + ":" + java.util.UUID.randomUUID());
+            setCanonical(this);
+            setCanonicalGuid(getGuid());
+        }
+    }
+
+    public Folder getParentFolder() {
+        return parentFolder;
+    }
+
+    /** Sets the parent and the owning container (they are the same thing for a folder). Use FolderService to move. */
+    public void setParentFolder(Folder parent) {
+        this.parentFolder = parent;
+        setOwningContainer(parent);
+    }
+
+    public String getPath() {
+        return path;
+    }
+
+    public void setPath(String path) {
+        this.path = path;
+    }
+
+    public String getPathHash() {
+        return pathHash;
+    }
+
+    public void setPathHash(String pathHash) {
+        this.pathHash = pathHash;
+    }
+
+    /** A cabinet is a folder with no parent. */
+    public boolean isCabinet() {
+        return parentFolder == null;
     }
 
     public boolean getIsRootLevel() {
@@ -150,21 +217,26 @@ public class Folder extends Container {
 
     public void serialize(HTObjectOutputStream os)
             throws IOException, StoreException {
-        os.writeInt(getSerializationVersion());
+        // Folder's own version, not getSerializationVersion(): that one is VersionableObject's and every level writes it
+        os.writeInt(SerializationVersion);
         super.serialize(os);
 
         os.writeString(name);
         os.writeBoolean(isRootLevel);
+        // version 2
+        os.writeString(path);
+        os.writeVersionedObject(parentFolder);
     }
 
     public void deserialize(HTObjectInputStream os)
             throws IOException, ClassNotFoundException, StoreException {
         int version = os.readInt();
         super.deserialize(os);
-        switch (version) {
-            case 1:
-                name = os.readString();
-                isRootLevel = os.readBoolean();
+        name = os.readString();
+        isRootLevel = os.readBoolean();
+        if (version >= 2) {
+            path = os.readString();
+            parentFolder = (Folder) os.readVersionedObject();
         }
     }
 

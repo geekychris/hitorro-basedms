@@ -40,7 +40,9 @@ public class AuditEvent {
     public static final String Create = "create", ReadContent = "read-content", Update = "update", Delete = "delete",
             NewVersion = "new-version", Checkout = "checkout", Checkin = "checkin", CancelCheckout = "cancel-checkout",
             BreakLock = "break-lock", LabelAssign = "label-assign", LabelRemove = "label-remove",
-            AclChange = "acl-change", OwnerChange = "owner-change";
+            AclChange = "acl-change", OwnerChange = "owner-change",
+            Move = "move", Link = "link", Unlink = "unlink", Rename = "rename",
+            RenditionReady = "rendition-ready", RenditionFailed = "rendition-failed";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
