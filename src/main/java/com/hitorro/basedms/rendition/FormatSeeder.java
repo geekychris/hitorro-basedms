@@ -135,6 +135,20 @@ public final class FormatSeeder {
         return made;
     }
 
+    /** The format of a MIME type, made when there is none yet. */
+    public static Format ensureForMime(DMSSession s, String mime) {
+        Format f = FormatService.forMime(s, mime);
+        if (f == null) {
+            String name = nameFor(mime);
+            if (FormatService.find(s, name) != null) {
+                name = name + "_" + Integer.toHexString(mime.toLowerCase(Locale.ROOT).hashCode());
+            }
+            ensure(s, name, mime.toLowerCase(Locale.ROOT).strip(), extensionFor(mime), true, null);
+            f = FormatService.find(s, name);
+        }
+        return f;
+    }
+
     private static boolean ensure(DMSSession s, String name, String mime, String ext, boolean renderable, String description) {
         if (FormatService.find(s, name) != null) {
             return false;

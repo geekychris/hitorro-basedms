@@ -35,7 +35,7 @@ import java.io.IOException;
 
 @TypeClassMetaInfo(shortTypeName = "TransformJobParams", isView = false, isPersisted = false, schemaVersion = TransformJobParameters.SerializationVersion)
 public class TransformJobParameters extends JobParameters implements HTSerializable {
-    public static final int SerializationVersion = 3;
+    public static final int SerializationVersion = 4;
 
     private ContentSetter contentSetter;
     private HTPredicate<Content> contentConstraint;
@@ -46,6 +46,8 @@ public class TransformJobParameters extends JobParameters implements HTSerializa
     private String transformerMethodArgs;
     private boolean addContentAsChildOfContent;
     private String templateGuid;
+    /** Set for a rendition job (see RenditionService): the id of the rendition Content row to fill. */
+    private Long renditionContentId;
 
     /**
      * When you create the job, you must provision a job id, this id is used to
@@ -69,6 +71,7 @@ public class TransformJobParameters extends JobParameters implements HTSerializa
         os.writeString(transformerMethod);
         os.writeString(transformerMethodArgs);
         os.writeString(templateGuid);
+        os.writeLong(renditionContentId == null ? 0L : renditionContentId);
     }
 
     public void deserialize(HTObjectInputStream os)
@@ -76,6 +79,7 @@ public class TransformJobParameters extends JobParameters implements HTSerializa
         int version = os.readInt();
         super.deserialize(os);
         switch (version) {
+            case 4:
             case 3:
                 addContentAsChildOfContent = os.readBoolean();
                 setContentSetter((ContentSetter) os.readVersionedObject());
@@ -86,6 +90,10 @@ public class TransformJobParameters extends JobParameters implements HTSerializa
                 transformerMethod = os.readString();
                 transformerMethodArgs = os.readString();
                 templateGuid = os.readString();
+                if (version >= 4) {
+                    long id = os.readLong();
+                    renditionContentId = id == 0 ? null : id;
+                }
                 break;
             case 2:
                 addContentAsChildOfContent = os.readBoolean();
@@ -183,6 +191,14 @@ public class TransformJobParameters extends JobParameters implements HTSerializa
 
     public void setAddContentAsChildOfContent(boolean flag) {
         addContentAsChildOfContent = flag;
+    }
+
+    public Long getRenditionContentId() {
+        return renditionContentId;
+    }
+
+    public void setRenditionContentId(Long renditionContentId) {
+        this.renditionContentId = renditionContentId;
     }
 
     public String getTemplateGuid() {

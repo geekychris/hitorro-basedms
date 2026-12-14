@@ -64,6 +64,11 @@ public class TransformJob extends Job {
     }
 
     public JobExecutionResult doAction(JobParameters parameters) throws IOException {
+        if (((TransformJobParameters) parameters).getRenditionContentId() != null) {
+            // a rendition job: the result is recorded on the rendition itself, retries follow its backoff
+            return com.hitorro.basedms.rendition.RenditionService.runJob((TransformJobParameters) parameters,
+                    (com.hitorro.basedms.session.DMSSession) getSession());
+        }
 		JobExecutionResult WARN = TransformerUtil.getJobExecutionResult((TransformJobParameters) parameters, getSession());
 		if (WARN != null) return WARN;
 
