@@ -518,6 +518,11 @@ public class Content extends GuidBaseType implements com.hitorro.basedms.Categor
         }
     }
 
+    /** Sets the format without touching the content type literal (no content type cache needed). */
+    void setFormatOnly(Format format) {
+        this.format = format;
+    }
+
     public String getPageModifier() {
         return pageModifier;
     }
