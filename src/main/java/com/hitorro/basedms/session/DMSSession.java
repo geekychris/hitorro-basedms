@@ -108,6 +108,8 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
     private String clientIp = null;
     // while > 0 the session does not write update / new-version audit events (a service writes its own)
     private int quietAudit = 0;
+    /** Versions whose pending change already has an update event; cleared when the change is flushed or rolled back. */
+    private final Set<Object> updateAudited = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
     // objects whose acl / owner change was authorised through setAcl / setOwner (identity)
     private final Set<Object> authorizedOwnership = Collections.newSetFromMap(new IdentityHashMap<>());
     private DMSSessionInterceptor m_interceptor = new DMSSessionInterceptor(this);
@@ -1512,6 +1514,7 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
 
     public void rollback() {
         authorizedOwnership.clear();
+        updateAudited.clear();
         //TODO UPDATE
         //if (m_transaction != null && m_session != null && m_session.isConnected() && m_transaction.isActive())
 
@@ -1932,7 +1935,7 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
                 throw ex;
             }
             changed.removeIf(n -> BookkeepingProperties.contains(n) || LockProperties.contains(n) || OwnershipProperties.contains(n));
-            if (!changed.isEmpty() && quietAudit == 0) {
+            if (!changed.isEmpty() && quietAudit == 0 && updateAudited.add(vo)) {
                 events.add(AuditService.event(this, AuditEvent.Update, vo, Map.of("changed", changed)));
             }
         }
@@ -1950,6 +1953,7 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
 
         @Override
         public void postFlush(java.util.Iterator<Object> iterator) {
+            m_sess.updateAudited.clear();
             if (iterator != null) {
                 while (iterator.hasNext()) {
                     Object bt = iterator.next();
