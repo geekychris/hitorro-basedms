@@ -1,0 +1,26 @@
+# Release notes
+
+## 4.3.0 (HITORRO-75, DMS phase 2)
+
+New
+- Per-object ACLs (`Acl`, `AclEntry`; levels BROWSE to DELETE plus extended permits), enforced by a Hibernate filter.
+- Symbolic version labels, the system-maintained CURRENT label and the virtual LATEST.
+- Check-out / check-in with an exclusive lock on the current version; `ObjectLockedException`.
+- Several branches from one version (1.0.1.0, 1.0.2.0, ...); delete and tree walks are branch-aware.
+- Audit trail (`AuditEvent`, append-only), `view_audit` permission.
+- `Phase2Migration` (runs at start-up, idempotent; `-Dhitorro.dms.migrate-phase2=false` turns it off) and
+  `AclBackfillCommand`.
+
+Security (HITORRO-80)
+- User rows are visible only to the user, administrators and the system; the password hash is never returned or serialized.
+- Hidden objects no longer leak through counts, subqueries or joins.
+
+Changed / deprecated
+- HQL rewriting is gone; `SecurityService.applyReadFilter` and `bind` are deprecated and return the query unchanged.
+  `RealmSecurityService` is deprecated.
+- `VersionableObject.setBranchVersion` is a deprecated no-op; `getBranchVersion` names the first branch.
+- `createBranchVersion(DMSSession, boolean)` and `visitVersionTree(DMSSession, visitor)` are the session-explicit forms.
+
+Upgrade
+- New tables `acl`, `acl_entry`, `version_label`, `audit_event` and new columns on `versionable_object` (owner, acl, lock).
+- Rows without an ACL keep the realm rule. Rollback to 4.2.0 leaves the new tables and columns unused.
