@@ -119,20 +119,14 @@ public class GuidAccessor implements com.hitorro.util.typesystem.Accessor {
 
     public com.hitorro.util.typesystem.HTSerializable getObject(String quid, String guidSansType, DMSSession session) {
         try {
-            Query qq;
             if (guidSansType.charAt(0) == 's') {
                 return getObjectSoftRef(guidSansType.substring(2), session);
-            } else {
-                if (session.getSecurityModel().isEnabled()) {
-                    qq = session.createQuery(queryRealm);
-                    qq.setParameter("id", quid);
-                    qq.setParameter("realm", session.getRealm());
-
-                } else {
-                    qq = session.createQuery(query);
-                    qq.setParameter("id", quid);
-                }
             }
+            // With security on, the session's SecurityService adds its visibility predicate to the query (versionable
+            // types only: others have no realm), then judges the result (content by its owner).
+            Query qq = session.createQuery(isVersionable(type) ? session.filtered(query, "e") : query);
+            qq.setParameter("id", quid);
+            session.bindSecurity(qq);
 
             List l = qq.list();
             if (ListUtil.nullOrEmpty(l)) {
@@ -141,7 +135,7 @@ public class GuidAccessor implements com.hitorro.util.typesystem.Accessor {
             if (l.size() > 1) {
                 com.hitorro.util.typesystem.Log.typemanager.error("Got more than one result for guid: %s", quid);
             }
-            return (com.hitorro.util.typesystem.HTSerializable) l.get(0);
+            return session.readable((com.hitorro.util.typesystem.HTSerializable) l.get(0));
         } catch (Exception e) {
             com.hitorro.util.typesystem.Log.typemanager.error("Unable to fetch object %s %e", e, e);
             return null;
@@ -150,12 +144,7 @@ public class GuidAccessor implements com.hitorro.util.typesystem.Accessor {
 
     public com.hitorro.util.typesystem.HTSerializable getObjectSoftRef(String softRef, DMSSession session) {
         try {
-            Query qq;
-            if (session.getSecurityModel().isEnabled()) {
-                qq = session.createQuery(this.softQueryRealm);
-            } else {
-                qq = session.createQuery(this.softQuery);
-            }
+            Query qq = session.createQuery(isVersionable(type) ? session.filtered(this.softQuery, "e") : this.softQuery);
 
             String parts[] = StringUtil.tokenizeFromSingleChar(softRef, com.hitorro.util.typesystem.Type.SoftFieldSeperator);
             if (parts.length != softRefField.length) {
@@ -166,11 +155,9 @@ public class GuidAccessor implements com.hitorro.util.typesystem.Accessor {
             for (int i = 0; i < parts.length; i++) {
                 qq.setParameter(softRefField[i], parts[i]);
             }
-            if (session.getSecurityModel().isEnabled()) {
-                qq.setParameter("realm", session.getRealm());
-            }
+            session.bindSecurity(qq);
 
-            return (com.hitorro.util.typesystem.HTSerializable) qq.uniqueResult();
+            return session.readable((com.hitorro.util.typesystem.HTSerializable) qq.uniqueResult());
         } catch (Exception e) {
             com.hitorro.util.typesystem.Log.typemanager.error("Unable to fetch object %s %e", e, e);
             return null;

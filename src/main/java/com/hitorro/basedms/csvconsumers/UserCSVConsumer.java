@@ -60,13 +60,8 @@ public class UserCSVConsumer extends CSVHibernateLoaderConsumer<User> {
         user.setEmailAddress(email);
         user.setAdapterSource(adapterSource);
         user.setRealm(realm);
-        // the existence of a password indicates that the user can log in - but isn't actually a password yet
-        // todo chris - need to make passwords real
-        if (password != null && password.length() > 0) {
-            user.setPassword(password);
-        } else {
-            user.setPassword(null);
-        }
+        // a user can log in only if it has a password hash; the plaintext is hashed here and not kept
+        user.changePassword(password);
         this.saveOrUpdate(existsAlready, user);
         return true;
     }

@@ -273,7 +273,8 @@ public class BaseUtil {
         if (folder == null) {
             return null;
         }
-        Query q = folder.getQueryWithAppend(session, Fmt.S(" and title='%s'", docName));
+        Query q = folder.getQueryWithAppend(session, " and title = :docTitle");
+        q.setParameter("docTitle", docName);
         List<com.hitorro.base.objects.VersionableObject> children = q.list();
         if (ListUtil.nullOrEmpty(children)) {
             com.hitorro.base.objects.Document doc = new com.hitorro.base.objects.Document();
@@ -328,8 +329,8 @@ public class BaseUtil {
         }
         for (int i = 1; i < parts.length; i++) {
             Query q = curr.getQuery(session,
-                    Fmt.S("select f from Folder f where containers.id= :id and name='%s'",
-                            parts[i]));
+                    "select f from Folder f where containers.id= :id and name = :folderName");
+            q.setParameter("folderName", parts[i]);
 
             List<com.hitorro.base.objects.Folder> children = q.list();
             if (ListUtil.nullOrEmpty(children)) {

@@ -171,6 +171,7 @@ public class PSOQueueProcessor<P extends PersistedSerializedObject> extends Tran
 
     public void addNames(String name) {
         m_names.add(name);
+        m_preparedStatment = null;
     }
 
     /**
@@ -217,7 +218,13 @@ public class PSOQueueProcessor<P extends PersistedSerializedObject> extends Tran
             session = BaseSessionFactory.getFactory().getSession();
             fetchSession = BaseSessionFactory.getFactory().getSession();
 
-            Iterator<String> iter = session.getIteratorFromQueryArgs(query, new Date());
+            Object[] queryArgs = new Object[2 + m_names.size()];
+            queryArgs[0] = new Date();
+            queryArgs[1] = m_collectionId;
+            for (int i = 0; i < m_names.size(); i++) {
+                queryArgs[2 + i] = m_names.get(i);
+            }
+            Iterator<String> iter = session.getIteratorFromQueryArgs(query, queryArgs);
 
             while (iter.hasNext() && hasMaxCapacity() && m_enabled) {
                 String guid = iter.next();
@@ -334,22 +341,16 @@ public class PSOQueueProcessor<P extends PersistedSerializedObject> extends Tran
         if (StringUtil.nullOrEmptyOrBlankString(m_preparedStatment)) {
             StringBuilder b = new StringBuilder();
             //'2007-01-25 22:14:50'
-            Console.bprint(b, "select guid from PersistedSerializedObject as entry where collectionId=%s", m_collectionId);
-
-            //Console.bprint(b, "select entry from PersistedSerializedObject as entry where ");
-            //Console.bprint(b, " collectionId=%s", m_collectionId);
-
-
-            if (m_names.size() > 1) {
-                Console.bprint(b, " and (");
-                for (String name : m_names) {
-                    Console.bprint(b, " name = '%s'", name);
+            // :a is the date, :b the collection, :c, :d... the queue names (bound, never concatenated)
+            Console.bprint(b, "select guid from PersistedSerializedObject as entry where collectionId = :b");
+            Console.bprint(b, " and (");
+            for (int i = 0; i < m_names.size(); i++) {
+                if (i > 0) {
+                    Console.bprint(b, " or ");
                 }
-                Console.bprint(b, ")");
-
-            } else {
-                Console.bprint(b, " and name = '%s'", m_names.get(0));
+                Console.bprint(b, "name = :%s", (char) ('c' + i));
             }
+            Console.bprint(b, ")");
 
             Console.bprint(b, " and effectiveFrom < :a");
             if (m_hasMod) {

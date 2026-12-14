@@ -68,13 +68,13 @@ public class BaseUserAuthMethod implements AuthenticationMethod {
             User user = User.getUserForName(session, userName);
 
             // if the user doesn't have a password, that indicates that the user shouldn't be allowed to log in
-            if (user == null || user.getPassword() == null) {
+            if (user == null || user.getPasswordHash() == null || user.getPasswordHash().isEmpty()) {
                 // we didn't test a known user
                 return new BaseAuthResponse(AuthResponse.AuthResponseState.Invalid, userName, false);
             } else {
                 if (!validate || isPasswordValid(user, password)) {
                     BaseAuthResponse bar = new BaseAuthResponse(AuthResponse.AuthResponseState.Valid, userName, user);
-                    user.setPassword(newPassword);
+                    user.changePassword(newPassword);
                     session.commit();
                     return bar;
                 } else {
@@ -101,11 +101,12 @@ public class BaseUserAuthMethod implements AuthenticationMethod {
             User user = User.getUserForName(session, userName);
 
             // if the user doesn't have a password, that indicates that the user shouldn't be allowed to log in
-            if (user == null || user.getPassword() == null) {
+            if (user == null || user.getPasswordHash() == null || user.getPasswordHash().isEmpty()) {
                 // we didn't test a known user
                 return new BaseAuthResponse(AuthResponse.AuthResponseState.Invalid, userName, false);
             } else {
                 if (isPasswordValid(user, password)) {
+                    upgradeLegacyHash(session, user, password);
                     BaseAuthResponse bar = new BaseAuthResponse(AuthResponse.AuthResponseState.Valid, userName, user);
                     return bar;
                 } else {
@@ -126,7 +127,24 @@ public class BaseUserAuthMethod implements AuthenticationMethod {
         if (PasswordBackdoor.apply() == true) {
             return pwd.equals(password);
         }
-        return user.getPassword().equals(password);
+        return PasswordHasher.get().matches(password, user.getPasswordHash());
+    }
+
+    /**
+     * A legacy (unprefixed or low cost) hash that just verified is replaced by a current one.
+     */
+    private void upgradeLegacyHash(BaseSession session, User user, String password) {
+        String stored = user.getPasswordHash();
+        if (PasswordBackdoor.apply() || !PasswordHasher.get().needsRehash(stored)) {
+            return;
+        }
+        try {
+            user.changePassword(password);
+            session.commit();
+        } catch (RuntimeException e) {
+            // the login itself is valid; the upgrade is retried on the next one
+            session.rollback();
+        }
     }
 
     public AbstractUser getAbstractUserInfo(String userId) {

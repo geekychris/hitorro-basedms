@@ -22,6 +22,7 @@
 package com.hitorro.basedms.commands;
 
 import com.hitorro.base.objects.Content;
+import com.hitorro.basedms.auth.PasswordHasher;
 import com.hitorro.base.objects.User;
 import com.hitorro.base.objects.UserMark;
 import com.hitorro.base.objects.UserPreferences;
@@ -179,7 +180,7 @@ public class UserManagerCommand extends Command {
                         return false;
                     }
                 } else if (Validate.equalsIgnoreCase(operation)) {
-                    if (u.getPasswordHash().equals(hash)) {
+                    if (hashMatches(u, hash)) {
                         writeResponse(response, OK, "Valid");
                     } else {
                         writeResponse(response, NACK, "User: %s has invalid password", operation);
@@ -221,8 +222,12 @@ public class UserManagerCommand extends Command {
         String email = EmailAddress.apply(args);
         u = new User();
         u.setName(user);
-        u.setPassword(pwd);
-        u.setPasswordHash(hash);
+        // only hashes are stored: a password is hashed, and a client-supplied hash is hashed again
+        if (!StringUtil.nullOrEmptyString(pwd)) {
+            u.changePassword(pwd);
+        } else if (!StringUtil.nullOrEmptyString(hash)) {
+            u.setPasswordHash(PasswordHasher.get().hash(hash));
+        }
         u.setActivationToken(tok);
         u.setDisplayName(dn);
         u.setEmailAddress(email);
@@ -245,11 +250,14 @@ public class UserManagerCommand extends Command {
     }
 
     private boolean setPassword(User u, String hash, JsonNode args, BaseSession sess, Response response, String operation) {
-        if (u.getPasswordHash().equals(hash)) {
+        if (hashMatches(u, hash)) {
             String newHash = NewHash.apply(args);
             String newPassword = NewPassword.apply(args);
-            u.setPassword(newPassword);
-            u.setPasswordHash(newHash);
+            if (!StringUtil.nullOrEmptyString(newPassword)) {
+                u.changePassword(newPassword);
+            } else if (!StringUtil.nullOrEmptyString(newHash)) {
+                u.setPasswordHash(PasswordHasher.get().hash(newHash));
+            }
             sess.commit();
             writeResponse(response, OK, "Valid");
         } else {
@@ -257,6 +265,10 @@ public class UserManagerCommand extends Command {
             return true;
         }
         return false;
+    }
+
+    private static boolean hashMatches(User u, String presented) {
+        return PasswordHasher.get().matchesPresentedHash(presented, u.getPasswordHash());
     }
 
     private boolean addBookmark(JsonNode args, Response response, User u, BaseSession sess) {
@@ -293,7 +305,7 @@ public class UserManagerCommand extends Command {
     private void writeDetailsResponse(Response r, User u) {
         r.setResponseShape(detailsHeader);
         String t;
-        r.addRow(u.getName(), u.getPassword(), u.getPasswordHash(), u.getDisplayName(), u.getActivationToken(), u.isActive());
+        r.addRow(u.getName(), null, "REDACTED", u.getDisplayName(), u.getActivationToken(), u.isActive());
         r.end();
     }
 

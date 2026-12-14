@@ -128,7 +128,27 @@ public class   HibernateService {
             m_statistics.setStatisticsEnabled(true);
         }
         s_isInitialized = true;
-        return validatePersistedTypes();
+        String validation = validatePersistedTypes();
+        if (StringUtil.nullOrEmptyString(validation)) {
+            migratePasswords();
+        }
+        return validation;
+    }
+
+    /**
+     * Hash and empty any plaintext user passwords left from before 4.1.0 (idempotent, see PasswordMigration).
+     * A failure must not stop the service; the affected rows keep their plaintext and the run is repeated at the
+     * next start.
+     */
+    private void migratePasswords() {
+        if (!PasswordMigration.isEnabled()) {
+            return;
+        }
+        try {
+            new PasswordMigration().run();
+        } catch (RuntimeException e) {
+            com.hitorro.util.typesystem.Log.typemanager.error("Password migration did not run: %s", e.getMessage());
+        }
     }
 
     public boolean ensureSessionFactory(String key) throws PropaccessError {

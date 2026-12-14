@@ -24,7 +24,6 @@ package com.hitorro.base.objects;
 import com.hitorro.base.typesystem.accessors.GuidAccessor;
 import com.hitorro.basedms.session.DMSSessionFactory;
 import com.hitorro.util.core.Log;
-import com.hitorro.util.core.string.Fmt;
 import com.hitorro.util.io.StoreException;
 import com.hitorro.util.typesystem.BaseSession;
 import com.hitorro.util.typesystem.HTObjectInputStream;
@@ -95,7 +94,7 @@ public class Reference extends VersionBaseType {
 
             int size = list.size();
             if (size > 0) {
-                Log.util.error("Reference already exists: %s %s %s / Count=$s", from, to, type, size);
+                Log.util.error("Reference already exists: %s %s %s / Count=%s", from, to, type, size);
             }
             return size;
         } finally {
@@ -105,8 +104,12 @@ public class Reference extends VersionBaseType {
 
     public static List<Reference> getReferences(String from, String to, String type, BaseSession session) {
         List<Reference> list = new ArrayList<Reference>();
-        String s = Fmt.S("where fromGuid='%s' and toGuid='%s' ", from, to, type);
-        session.getObjects(Reference.class, s, list);
+        // values are bound, never concatenated; refType is filtered only when a type is given
+        if (type == null) {
+            session.getObjects(Reference.class, "where fromGuid = :a and toGuid = :b", list, from, to);
+        } else {
+            session.getObjects(Reference.class, "where fromGuid = :a and toGuid = :b and refType = :c", list, from, to, type);
+        }
         return list;
     }
 

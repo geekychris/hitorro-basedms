@@ -272,10 +272,11 @@ public class VersionableObject extends GuidBaseType implements com.hitorro.util.
      * @return
      */
     public boolean isMemberOfRealm(String realm, boolean includeRealmlessObjects) {
-        if (includeRealmlessObjects && realm == null) {
+        // compared the argument with itself, so it was always true; compare with this object's realm
+        if (includeRealmlessObjects && this.realm == null) {
             return true;
         }
-        return StringUtil.equals(realm, realm, true);
+        return realm != null && realm.equals(this.realm);
     }
 
     /**

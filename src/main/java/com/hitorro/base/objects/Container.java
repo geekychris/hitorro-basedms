@@ -69,10 +69,23 @@ public class Container extends VersionableObject {
         // needed for serialization and hybernate
     }
 
+    private static final java.util.regex.Pattern OrderBy =
+            java.util.regex.Pattern.compile("[A-Za-z_][A-Za-z0-9_.]*(\\s+(asc|desc))?(\\s*,\\s*[A-Za-z_][A-Za-z0-9_.]*(\\s+(asc|desc))?)*",
+                    java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /**
+     * @param orderBy attribute names with optional asc/desc, comma separated, e.g. {@code "s.title desc"}; null or
+     *                empty for none. Anything else is rejected, since it ends up in the query text.
+     */
     public Container(Class minimimalClassConstraint, String orderBy) {
-        queryString = Fmt.S("from %s s join s.containers c where c.id = :id",
-                minimimalClassConstraint.getCanonicalName(),
-                orderBy);
+        String base = Fmt.S("from %s s join s.containers c where c.id = :id", minimimalClassConstraint.getCanonicalName());
+        if (orderBy == null || orderBy.isBlank()) {
+            queryString = base;
+        } else if (OrderBy.matcher(orderBy.strip()).matches()) {
+            queryString = base + " order by " + orderBy.strip();
+        } else {
+            throw new IllegalArgumentException("invalid orderBy: " + orderBy);
+        }
     }
 
     public Query getQuery(BaseSession sess) {
@@ -85,12 +98,16 @@ public class Container extends VersionableObject {
 
     public Query getQuery(BaseSession sess, String queryString) {
         DMSSession dms = (DMSSession) sess;
+        // with security on, only what the principal may read; a no-op otherwise
+        queryString = dms.filtered(queryString, null);
         // The default query ("from X s join s.containers c ...") has no select clause. Hibernate 6
         // returned the root entity for it; Hibernate 7 needs the result type to do the same.
         Query q = hasSelectClause(queryString)
                 ? dms.createQuery(queryString)
                 : dms.createQuery(queryString, VersionableObject.class);
-        return q.setParameter("id", this.getId());
+        q.setParameter("id", this.getId());
+        dms.bindSecurity(q);
+        return q;
     }
 
     static boolean hasSelectClause(String hql) {

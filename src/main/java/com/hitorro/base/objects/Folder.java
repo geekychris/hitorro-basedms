@@ -80,7 +80,8 @@ public class Folder extends Container {
     }
 
     private static Folder getFolderForNameRoot(DMSSession session, String folderName, String query) {
-        Query qq = session.createQuery(query);
+        Query qq = session.createQuery(session.filtered(query, "bl"));
+        session.bindSecurity(qq);
         Folder bl = null;
         qq.setParameter("name", folderName);
         List result = qq.list();

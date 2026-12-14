@@ -24,7 +24,9 @@ package com.hitorro.basedms;
 import tools.jackson.databind.JsonNode;
 import com.hitorro.base.typesystem.commands.DumpForUpgrade;
 import com.hitorro.basedms.cache.ContentTypeCache;
+import com.hitorro.basedms.commands.ApiTokenCommand;
 import com.hitorro.basedms.commands.ChangePasswordCommand;
+import com.hitorro.basedms.commands.MigratePasswordsCommand;
 import com.hitorro.basedms.commands.RemoveOrphanedFiles;
 import com.hitorro.basedms.commands.TouchObject;
 import com.hitorro.basedms.commands.UserManagerCommand;
@@ -63,8 +65,8 @@ import java.util.function.Predicate;
 @ServiceDefinition(dependentService = {HibernateService.class, OpersService.class},
         shortName = "basepersistence",
         description = "Base persistence Service",
-        debugCommands = {DumpForUpgrade.class, ChangePasswordCommand.class, RemoveOrphanedFiles.class, UserManagerCommand.class, TouchObject.class},
-        typeManagedClasses = {BaseType.class, Bag.class, ObjectVersions.class, com.hitorro.base.objects.VersionableObject.class, com.hitorro.base.objects.User.class,
+        debugCommands = {DumpForUpgrade.class, ChangePasswordCommand.class, MigratePasswordsCommand.class, ApiTokenCommand.class, RemoveOrphanedFiles.class, UserManagerCommand.class, TouchObject.class},
+        typeManagedClasses = {BaseType.class, Bag.class, ObjectVersions.class, com.hitorro.base.objects.VersionableObject.class, com.hitorro.base.objects.User.class, com.hitorro.base.objects.ApiToken.class,
                 com.hitorro.base.objects.Permission.class, com.hitorro.base.objects.Role.class, com.hitorro.base.objects.NamedLongEntry.class, com.hitorro.base.objects.Store.class, com.hitorro.base.objects.Content.class,
                 com.hitorro.base.objects.ContentType.class, com.hitorro.base.objects.Extension.class, com.hitorro.base.objects.Container.class, com.hitorro.base.objects.Folder.class, com.hitorro.base.objects.DomainInfo.class, DomainValue.class,
                 com.hitorro.base.objects.Category.class, com.hitorro.base.objects.PersistedSerializedObject.class, FileNameMatchContentConstraint.class,
