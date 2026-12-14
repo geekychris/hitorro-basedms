@@ -160,4 +160,22 @@ class QueryPathGuardTest {
         assertTrue(!DEPRECATED.get(1).matcher("s.getObjects(hql, mine)").find());
         assertTrue(!DEPRECATED.get(0).matcher("s.getObject(query, false, false, x)").find());
     }
+
+    /** HITORRO-80: only authentication and the user-management command read the stored hash. */
+    private static final java.util.Set<String> HASH_READERS = java.util.Set.of(
+            "User.java", "UserManagerCommand.java", "BaseUserAuthMethod.java");
+
+    @Test
+    void onlyAuthenticationCodeCallsGetPasswordHash() throws java.io.IOException {
+        List<String> problems = new java.util.ArrayList<>();
+        try (java.util.stream.Stream<Path> files = java.nio.file.Files.walk(MAIN)) {
+            for (Path f : (Iterable<Path>) files.filter(x -> x.toString().endsWith(".java"))::iterator) {
+                if (!HASH_READERS.contains(f.getFileName().toString())
+                        && java.nio.file.Files.readString(f).contains("getPasswordHash(")) {
+                    problems.add(f.toString());
+                }
+            }
+        }
+        assertEquals(List.of(), problems, "getPasswordHash is for authentication and user management only");
+    }
 }
