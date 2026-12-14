@@ -36,6 +36,16 @@ Upgrade
   the soft guid (`03:s:application/pdf`); it now reads the MIME type from the literal.
 - Rollback to 4.3.0 leaves the new tables and columns unused.
 
+## 4.3.1
+
+Fixed
+- Folder listing (`Container.getList()`, `getIterator()`, `getQuery()`) failed with "Ambiguous unqualified attribute
+  reference 'id'". Since phase 1 (4.1.0, HITORRO-74) the `orderBy` given to `Container(Class, String)` is applied (before, a format bug dropped
+  it), and `Folder` and `Forum` pass `"id"`; next to the join on the container a bare `id` is ambiguous, so Hibernate
+  refused every folder or forum listing, with security on or off. Unqualified order-by attributes are now qualified with
+  the contained object's alias (`s.id`), and a container whose stored query has the unqualified form (created by
+  4.3.0) is corrected when the query is built. Listings are ordered by the contained object's id.
+
 ## 4.3.0 (HITORRO-75, DMS phase 2)
 
 New
@@ -61,6 +71,17 @@ Changed / deprecated
 - `CheckoutService.checkinWith(session, version, ContentWriter, kind, keepLock)` stores new content on the version a check-in makes.
 - Fixed: a new version (major, minor, branch) of a Document used to be a plain `VersionableObject` without its title; it is now a copy of the same class.
 - `createBranchVersion(DMSSession, boolean)` and `visitVersionTree(DMSSession, visitor)` are the session-explicit forms.
+- Sessions run at READ COMMITTED unless the Hibernate configuration sets `hibernate.connection.isolation`
+  (`HibernateUtil.setReadCommittedByDefault`). On MySQL, whose default is REPEATABLE READ, the re-reads after a row lock
+  (branch numbers, labels) saw a stale snapshot and a refused check-out kept the row locked. A SessionFactory handed
+  over by Spring (hitorro-spring-boot's bridge) keeps its own pool's setting: on MySQL, set READ COMMITTED there.
+- Fixed: on a fresh database the start-up `Phase2Migration` failed ("NULL not allowed for column CANONICALGUID"):
+  it runs inside `HibernateService.init`, before `BaseDMSService` is initialized, so the BeforePersist trigger that
+  makes a new root its own canonical version did not run for the `view_audit` permission. A new root version now gets
+  `canonicalGuid`/`canonical` on persist whenever it has a guid, trigger or not.
+- The support entities (`Acl`, `AclEntry`, `VersionLabel`, `AuditEvent`) are not DMS types and need no type
+  definitions in an application's config; the Hibernate listeners no longer ask the TypeManager about them (which
+  logged "No type found for class ... trying to execute trigger" on every load and persist).
 
 Upgrade
 - New tables `acl`, `acl_entry`, `version_label`, `audit_event` and new columns on `versionable_object` (owner, acl, lock).

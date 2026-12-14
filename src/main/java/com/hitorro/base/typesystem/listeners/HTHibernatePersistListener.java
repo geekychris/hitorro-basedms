@@ -41,7 +41,9 @@ public class HTHibernatePersistListener implements PersistEventListener {
         // Manually trigger @PrePersist methods since DMSSession bypasses JPA
         invokePrePersistCallbacks(o);
         
-        TypeManager.executeTrigger(OnTrigger.TriggerType.BeforePersist, o, true);
+        if (!com.hitorro.basedms.db.SupportEntities.is(o)) {
+            TypeManager.executeTrigger(OnTrigger.TriggerType.BeforePersist, o, true);
+        }
     }
 
     @Override
@@ -51,7 +53,9 @@ public class HTHibernatePersistListener implements PersistEventListener {
         // Manually trigger @PrePersist methods since DMSSession bypasses JPA
         invokePrePersistCallbacks(o);
         
-        TypeManager.executeTrigger(OnTrigger.TriggerType.BeforePersist, o, true);
+        if (!com.hitorro.basedms.db.SupportEntities.is(o)) {
+            TypeManager.executeTrigger(OnTrigger.TriggerType.BeforePersist, o, true);
+        }
     }
 
     public void onPersist(PersistEvent persistEvent, Map map) throws HibernateException {
@@ -60,7 +64,9 @@ public class HTHibernatePersistListener implements PersistEventListener {
         // Manually trigger @PrePersist methods since DMSSession bypasses JPA
         invokePrePersistCallbacks(o);
         
-        TypeManager.executeTrigger(OnTrigger.TriggerType.BeforePersist, o, true);
+        if (!com.hitorro.basedms.db.SupportEntities.is(o)) {
+            TypeManager.executeTrigger(OnTrigger.TriggerType.BeforePersist, o, true);
+        }
     }
     
     /**

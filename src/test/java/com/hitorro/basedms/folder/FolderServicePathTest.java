@@ -51,7 +51,7 @@ class FolderServicePathTest extends FolderTestBase {
         setAcl(mkdirs(p("/Secret")), acl("hidden", "owner", AclLevel.DELETE, "world", AclLevel.NONE));
         DMSSession carol = as(CAROL);
         assertNull(FolderService.resolvePath(carol, p("/Secret")));
-        assertThrows(com.hitorro.basedms.exceptions.AccessDeniedException.class, () -> FolderService.mkdirs(carol, p("/Secret")));
+        assertThrows(FolderService.NameTakenException.class, () -> FolderService.mkdirs(carol, p("/Secret")));
     }
 
     @Test

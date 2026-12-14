@@ -176,7 +176,8 @@ public final class FolderService {
             Folder found = resolvePath(s, sofar);
             if (found == null) {
                 if (exists(s, sofar)) {
-                    throw new AccessDeniedException("the folder " + sofar + " exists but is not visible to you");
+                    // the same answer as a visible name clash, so a caller cannot probe for folders it may not browse
+                    throw new NameTakenException("the name " + name + " is not available in " + (current == null ? "/" : current.getPath()));
                 }
                 found = createFolder(s, current, name, anyoneMakesCabinets);
             }

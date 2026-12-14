@@ -114,6 +114,14 @@ class FolderAclTest extends FolderTestBase {
     }
 
     @Test
+    void mkdirsOfAnInvisiblePathAnswersLikeANameClash() {
+        openFolder(p("/Hidden"), AclLevel.BROWSE);
+        setAcl(FolderService.resolvePath(system(), p("/Hidden")).getGuid(), acl("hid", "world", AclLevel.NONE));
+        DMSSession alice = as(ALICE);
+        assertThrows(FolderService.NameTakenException.class, () -> FolderService.mkdirs(alice, p("/Hidden/sub")));
+    }
+
+    @Test
     void onlyAdministratorsCreateCabinets() {
         DMSSession alice = as(ALICE);
         assertThrows(AccessDeniedException.class, () -> FolderService.createFolder(alice, null, root));

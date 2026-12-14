@@ -39,4 +39,12 @@ public final class SupportEntities {
 
     private SupportEntities() {
     }
+
+    /**
+     * True for an instance of a support entity. The Hibernate listeners skip the type triggers for these: they have no
+     * type definition, and asking the TypeManager logs "No type found" for every load and persist.
+     */
+    public static boolean is(Object o) {
+        return o instanceof Acl || o instanceof AclEntry || o instanceof VersionLabel || o instanceof AuditEvent;
+    }
 }

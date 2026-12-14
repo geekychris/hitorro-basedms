@@ -24,7 +24,7 @@ data, and renditions that follow policy.
    Hashing also keeps the key short on MySQL. Names are compared ignoring case. A new version of a folder is made with
    `FolderService.supersede`, which clears the old hash before the new row takes it.
 3. **Rename and move.** One transaction, the descendants are found level by level (by parent id, in chunks of 1000) and
-   rewritten with one statement each; readers never see a half renamed tree and a failure rolls everything back. A tree of
+   rewritten with one bulk UPDATE statement each (not JDBC batching: that needs a system session, and a rename is an ordinary user's call; a subtree of 200,000 is 200,000 statements, which is why bigger ones are refused). Folder entities already loaded in the session are stale after a rename, so callers re-read them; readers never see a half renamed tree and a failure rolls everything back. A tree of
    more than 200,000 folders is refused for ordinary users.
 4. **Access.** Listings go through the session's access filter (nothing below BROWSE is returned or counted). Move needs
    the CHANGE_LOCATION permit on the object and RELATE on the target; link and unlink need RELATE on the folder and
@@ -108,3 +108,13 @@ folder in a folder through `FolderService`.
   administrator for a cabinet.
 - A name clash is reported without saying whether the clashing folder is visible to the caller; the fact that the name is
   taken is inherent to a unique name.
+
+## Notes from review
+
+- A check-in that does not replace the content shares the primary `Content` row with the previous version, so its
+  renditions are the same rows (nothing to regenerate). A check-in with new content, or a new upload, gets new
+  renditions from the policy; the old version keeps its own. This is intended.
+- `mkdirs` answers `NameTakenException` both for a taken name and for an existing folder the caller cannot browse, so the
+  difference cannot be used to probe for folders.
+- Merge order: release hitorro-basedms 4.4.0 first, then the hitorro-spring-boot PR (it pins 4.4.0). The MySQL variants
+  of the tests and the REST layer's forbidden-action checks need the operator's Docker matrix before merge.
