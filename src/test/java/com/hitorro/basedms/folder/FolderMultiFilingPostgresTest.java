@@ -7,7 +7,7 @@ import com.hitorro.basedms.session.TestSessionFactory;
 import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
-class FolderServicePathTestPostgres extends FolderServicePathTest {
+class FolderMultiFilingPostgresTest extends FolderMultiFilingTest {
     @RegisterExtension
     static final PostgresTestDatabase DB = TestDatabases.postgres();
 

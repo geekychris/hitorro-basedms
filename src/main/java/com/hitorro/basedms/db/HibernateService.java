@@ -135,6 +135,7 @@ public class   HibernateService {
         if (StringUtil.nullOrEmptyString(validation)) {
             migratePasswords();
             migratePhase2();
+            migratePhase3();
         }
         return validation;
     }
@@ -158,6 +159,15 @@ public class   HibernateService {
             Phase2Migration.runAtStartup();
         } catch (RuntimeException e) {
             com.hitorro.util.typesystem.Log.typemanager.error("Phase 2 migration did not run: %s", e.getMessage());
+        }
+    }
+
+    /** Folder paths, cabinets and the Legacy cabinet for folders written before 4.4.0 (see FolderMigration). A failure must not stop the service. */
+    private void migratePhase3() {
+        try {
+            FolderMigration.runAtStartup();
+        } catch (RuntimeException e) {
+            com.hitorro.util.typesystem.Log.typemanager.error("Folder migration did not run: %s", e.getMessage());
         }
     }
 

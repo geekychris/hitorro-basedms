@@ -24,14 +24,18 @@ package com.hitorro.basedms.db;
 import com.hitorro.base.objects.Acl;
 import com.hitorro.base.objects.AclEntry;
 import com.hitorro.base.objects.AuditEvent;
+import com.hitorro.base.objects.FolderMigrationLog;
+import com.hitorro.base.objects.Format;
+import com.hitorro.base.objects.RenditionPolicy;
 import com.hitorro.base.objects.VersionLabel;
 
 /**
- * The entities that are not DMS types (no type definition, no guid): access control lists, version labels and the
- * audit trail. {@link HibernateService} registers them next to the persisted types.
+ * The entities that are not DMS types (no type definition, no guid): access control lists, version labels, the
+ * audit trail, formats, rendition policies and the folder migration log. {@link HibernateService} registers them next to the persisted types.
  */
 public final class SupportEntities {
-    public static final Class<?>[] ALL = {Acl.class, AclEntry.class, VersionLabel.class, AuditEvent.class};
+    public static final Class<?>[] ALL = {Acl.class, AclEntry.class, VersionLabel.class, AuditEvent.class,
+            Format.class, RenditionPolicy.class, FolderMigrationLog.class};
 
     private SupportEntities() {
     }

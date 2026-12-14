@@ -9,7 +9,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 @Testcontainers(disabledWithoutDocker = true)
-class FolderAclTestMySql extends FolderAclTest {
+class FolderMoveRenameMySqlTest extends FolderMoveRenameTest {
     @Container
     static final JdbcDatabaseContainer<?> DB = TestDatabases.mysql();
 

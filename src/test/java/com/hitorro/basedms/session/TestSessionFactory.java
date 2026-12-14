@@ -31,6 +31,7 @@ public final class TestSessionFactory {
             com.hitorro.base.objects.User.class, com.hitorro.base.objects.Role.class, com.hitorro.base.objects.Permission.class,
             com.hitorro.base.objects.Acl.class, com.hitorro.base.objects.AclEntry.class,
             com.hitorro.base.objects.VersionLabel.class, com.hitorro.base.objects.AuditEvent.class,
+            com.hitorro.base.objects.Format.class, com.hitorro.base.objects.RenditionPolicy.class, com.hitorro.base.objects.FolderMigrationLog.class,
     };
 
     private TestSessionFactory() {

@@ -311,58 +311,13 @@ public class BaseUtil {
      * @return
      */
     public static com.hitorro.base.objects.Folder getLeafFolder(String path, boolean createIfMissing, DMSSession session) {
-        String parts[] = StringUtil.tokenizeFromSingleChar(path, "/");
+        // a wrapper since 4.4.0: the folder tree lives in FolderService (paths, unique names, ACLs)
+        String[] parts = StringUtil.tokenizeFromSingleChar(path, "/");
         if (parts == null || parts.length == 0) {
             return null;
         }
-        com.hitorro.base.objects.Folder root = com.hitorro.base.objects.Folder.getFolderForName(session, parts[0], true);
-        com.hitorro.base.objects.Folder curr = root;
-        if (root == null) {
-            if (createIfMissing == false) {
-                return null;
-            }
-            root = new com.hitorro.base.objects.Folder();
-            root.setName(parts[0]);
-            root.setIsRootLevel(true);
-            session.persist(root);
-            return createTailFolders(root, parts, 1, session);
-        }
-        for (int i = 1; i < parts.length; i++) {
-            Query q = curr.getQuery(session,
-                    "select f from Folder f where containers.id= :id and name = :folderName");
-            q.setParameter("folderName", parts[i]);
-
-            List<com.hitorro.base.objects.Folder> children = q.list();
-            if (ListUtil.nullOrEmpty(children)) {
-                if (createIfMissing == false) {
-                    return null;
-                }
-                return createTailFolders(curr, parts, i, session);
-            }
-            curr = children.get(0);
-        }
-        return curr;
-    }
-
-    /**
-     * iteratively descend the folder path, creating all the listChildren.
-     *
-     * @param parent
-     * @param path
-     * @param childIndex
-     * @param session
-     * @return
-     */
-    private static com.hitorro.base.objects.Folder createTailFolders(com.hitorro.base.objects.Folder parent, String path[], int childIndex, DMSSession session) {
-
-        for (int i = childIndex; i < path.length; i++) {
-            com.hitorro.base.objects.Folder child = new com.hitorro.base.objects.Folder();
-            child.setName(path[i]);
-            child.addContainer(parent);
-            session.persist(child);
-            parent = child;
-        }
-        return parent;
+        return createIfMissing ? com.hitorro.basedms.folder.FolderService.mkdirs(session, path)
+                : com.hitorro.basedms.folder.FolderService.resolvePath(session, path);
     }
 
 

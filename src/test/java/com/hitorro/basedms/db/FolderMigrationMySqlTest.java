@@ -1,4 +1,4 @@
-package com.hitorro.basedms.folder;
+package com.hitorro.basedms.db;
 
 import com.hitorro.base.objects.SecurityTestSupport;
 import com.hitorro.basedms.session.TestDatabases;
@@ -9,7 +9,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 @Testcontainers(disabledWithoutDocker = true)
-class FolderUniqueNameTestMySql extends FolderUniqueNameTest {
+class FolderMigrationMySqlTest extends FolderMigrationTest {
     @Container
     static final JdbcDatabaseContainer<?> DB = TestDatabases.mysql();
 

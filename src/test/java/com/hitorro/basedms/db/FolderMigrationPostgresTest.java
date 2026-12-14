@@ -1,4 +1,4 @@
-package com.hitorro.basedms.folder;
+package com.hitorro.basedms.db;
 
 import com.hitorro.base.objects.SecurityTestSupport;
 import com.hitorro.basedms.session.PostgresTestDatabase;
@@ -7,7 +7,7 @@ import com.hitorro.basedms.session.TestSessionFactory;
 import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
-class FolderMultiFilingTestPostgres extends FolderMultiFilingTest {
+class FolderMigrationPostgresTest extends FolderMigrationTest {
     @RegisterExtension
     static final PostgresTestDatabase DB = TestDatabases.postgres();
 

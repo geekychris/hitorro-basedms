@@ -41,6 +41,7 @@ public final class BasedmsDbGolden {
             DomainInfo.class, NamedLongEntry.class, RssFeedIn.class, ScheduledJob.class,
             WorkFlowItem.class, WorkFlowItemEntry.class, OutstandingWorkflowItem.class,
             Acl.class, AclEntry.class, VersionLabel.class, AuditEvent.class,
+            com.hitorro.base.objects.Format.class, com.hitorro.base.objects.RenditionPolicy.class, com.hitorro.base.objects.FolderMigrationLog.class,
     };
 
     /** Tables added in 4.3.0: ACLs, version labels, the audit trail. Not in the rows 3.1.2 wrote or reads. */
