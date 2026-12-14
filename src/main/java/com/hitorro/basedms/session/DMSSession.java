@@ -52,6 +52,7 @@ import com.hitorro.util.typesystem.BaseSessionFactory;
 import com.hitorro.util.typesystem.HTSerializable;
 import com.hitorro.util.typesystem.SessionException;
 import jakarta.persistence.FlushModeType;
+import jakarta.persistence.LockModeType;
 import org.hibernate.*;
 import org.hibernate.engine.internal.ForeignKeys;
 import org.hibernate.engine.spi.SessionImplementor;
@@ -383,12 +384,11 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
     /** Take a write lock on the row of an object (serialises work on a version tree). */
     public void lockForUpdate(Object o) {
         ensureSession();
-        if (o instanceof com.hitorro.util.typesystem.BaseType bt && bt.getId() != null) {
-            if (m_session.contains(o)) {
-                m_session.lock(o, LockMode.PESSIMISTIC_WRITE);
-            } else {
-                withoutAccessFilter(() -> m_session.get(o.getClass(), bt.getId(), LockMode.PESSIMISTIC_WRITE));
-            }
+        if (o instanceof com.hitorro.util.typesystem.BaseType bt && bt.getId() != null && o instanceof VersionableObject) {
+            // a locking query: a row lock without loading or re-checking the version of an instance this session may
+            // already hold (a lock() on a stale instance fails)
+            withoutAccessFilter(() -> m_session.createQuery("select v.id from VersionableObject v where v.id = :id", Long.class)
+                    .setParameter("id", bt.getId()).setLockMode(LockModeType.PESSIMISTIC_WRITE).uniqueResult());
         }
     }
 
@@ -802,6 +802,9 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
         try {
             boolean newVersion = vo.getParentVersion() != null;
             VersionableObject parent = vo.getParentVersion();
+            if (newVersion && securityOn() && !principal.isSystem()) {
+                requireLevel(parent, AclLevel.VERSION);   // a new version needs VERSION on the version it continues
+            }
             boolean continuesLine = newVersion && parent.getNextVersion() != null
                     && com.hitorro.basedms.VersionTree.same(parent.getNextVersion(), vo);
             Supplier<Boolean> wasCurrent = () -> LabelService.wasCurrentBeforeContinuation(this, parent);
