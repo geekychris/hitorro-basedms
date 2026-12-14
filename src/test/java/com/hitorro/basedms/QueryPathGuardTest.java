@@ -36,7 +36,8 @@ class QueryPathGuardTest {
                     "AuditService.java", "the audit trail is listed after the BROWSE and view_audit checks of DMSSession.listAudit",
                     "AclService.java", "ACL templates are looked up by name for inheritance; the ACL rows are not protected data",
                     "Phase2Migration.java", "looks up the view_audit permission on a system session",
-                    "CheckoutService.java", "the lock is taken and released by conditional updates of the lock columns"),
+                    "CheckoutService.java", "the lock is taken and released by conditional updates of the lock columns",
+                    "FolderService.java", "folder names are unique among all siblings, visible or not, and a rename rewrites every descendant path"),
             "withoutAccessFilter", Map.of(
                     "DMSSession.java", "defines it",
                     "VersionTree.java", "branch children are read whatever the principal may see",
@@ -47,6 +48,8 @@ class QueryPathGuardTest {
                     "JDBCUtils.java", "opens a system session",
                     "PasswordMigration.java", "schema/data migration on a system session",
                     "Phase2Migration.java", "phase 2 data migration on a system session",
+                    "FolderMigration.java", "phase 3 folder migration on a system session",
+                    "FormatBackfillCommand.java", "operator command on a system session",
                     "AclBackfillCommand.java", "operator command on a system session"),
             "createSQLQuery", Map.of(
                     "DMSSession.java", "defines it (checks for a system session)",
@@ -60,6 +63,8 @@ class QueryPathGuardTest {
                     "PasswordMigration.java", "schema/data migration",
                     "AuditQueue.java", "writes queued read-content audit events",
                     "Phase2Migration.java", "phase 2 data migration",
+                    "FolderMigration.java", "phase 3 folder migration",
+                    "FormatBackfillCommand.java", "operator command that sets the format of contents",
                     "AclBackfillCommand.java", "operator command that gives objects without an ACL the default ACL"));
 
     /** deprecated since 4.2.0: the constraint is pasted into the query text */

@@ -435,7 +435,8 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
     public void persistSupport(Object o) {
         ensureSession();
         if (!(o instanceof Acl || o instanceof com.hitorro.base.objects.AclEntry || o instanceof com.hitorro.base.objects.VersionLabel
-                || o instanceof AuditEvent)) {
+                || o instanceof AuditEvent || o instanceof com.hitorro.base.objects.Format
+                || o instanceof com.hitorro.base.objects.RenditionPolicy)) {
             throw new IllegalArgumentException("not a support entity: " + o.getClass().getName());
         }
         m_session.persist(o);

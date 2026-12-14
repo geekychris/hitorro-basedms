@@ -51,6 +51,15 @@ public class ContentTypeCache {
         return m_map.get(mimeType.toLowerCase());
     }
 
+    /** Adds (or replaces) a content type in the cache, e.g. one created after start-up. */
+    public synchronized void register(ContentType ct) {
+        if (!m_ct.contains(ct)) {
+            m_ct.add(ct);
+        }
+        m_map.put(ct.getMimeType().toLowerCase(), ct);
+        m_mapGuid.put(ct.getSoftGuid(), ct);
+    }
+
     public ContentType getContentTypeByGuid(String guid) {
         return m_mapGuid.get(guid);
     }
