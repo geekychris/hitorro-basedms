@@ -106,6 +106,29 @@ public class User extends VersionableObject {
     @Column(name = "activationToken", length = 80)
     private String activationToken;
 
+    /**
+     * Set when the entity was loaded by a session that is not a system session (security on). The credential fields
+     * keep their values, so Hibernate's dirty check never sees a change and cannot write null over the stored hash,
+     * but the getters and the serialized form return null.
+     */
+    @Transient
+    private transient boolean credentialsMasked;
+
+    /**
+     * Hides the credentials of this entity from callers (see the field). Called by the load listener for sessions
+     * that are not system sessions; not for application code.
+     */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public void maskCredentials() {
+        credentialsMasked = true;
+    }
+
+    /** True if {@link #getPasswordHash()} and {@link #getActivationToken()} are hidden on this instance. */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public boolean isCredentialsMasked() {
+        return credentialsMasked;
+    }
+
     public User() {
         _roles = new HashSet<Role>();
     }
@@ -396,7 +419,7 @@ public class User extends VersionableObject {
             throws IOException, StoreException {
         os.writeInt(getSerializationVersion());
         super.serialize(os);
-        os.writeString(passwordHash);
+        os.writeString(getPasswordHash());
         os.writeString(getActivationToken());
         os.writeString(name);
         os.writeString(_displayName);
@@ -448,7 +471,7 @@ public class User extends VersionableObject {
      */
     @com.fasterxml.jackson.annotation.JsonIgnore
     public String getPasswordHash() {
-        return passwordHash;
+        return credentialsMasked ? null : passwordHash;
     }
 
     @com.fasterxml.jackson.annotation.JsonIgnore
@@ -458,7 +481,7 @@ public class User extends VersionableObject {
 
     @com.fasterxml.jackson.annotation.JsonIgnore
     public String getActivationToken() {
-        return activationToken;
+        return credentialsMasked ? null : activationToken;
     }
 
     @com.fasterxml.jackson.annotation.JsonIgnore

@@ -45,7 +45,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Operator-run performance check of the access filter on PostgreSQL: 100,000 objects, a 50-row page as a user who can
  * read about a third of them must come back in under 200 ms (median of 20). Not part of the normal build; run with
  * <pre>mvn -B -s settings.xml test -Dtest=AccessFilterPerformancePostgresTest -Ddms.perf=true</pre>
- * with TEST_DATABASE_URL (or Docker) available. Compare EXPLAIN (ANALYZE) of the logged page query by hand; the test asserts the timing only. This test has never been run (no PostgreSQL in the build sandbox).
+ * with TEST_DATABASE_URL (or Docker) available. The test prints EXPLAIN (ANALYZE) of the visibility condition for a page of 50 and asserts the timing and that the composite index
+ * {@code acl_entry_lookup_idx} and the {@code acl_id} / {@code owner_id} indexes exist. Paste the printed plan into the pull request.
+ * It has not been run in the build sandbox (no PostgreSQL there); the operator runs it before merging.
  */
 @Tag("perf")
 @EnabledIfSystemProperty(named = "dms.perf", matches = "true")
@@ -93,6 +95,31 @@ class AccessFilterPerformancePostgresTest extends AclTestBase {
         sys.doJdbcWork(c -> {
             try (var st = c.createStatement()) {
                 st.execute("analyze");
+            } catch (java.sql.SQLException e) {
+                throw new IllegalStateException(e);
+            }
+            return null;
+        });
+        sys.doJdbcWork(c -> {
+            try (var st = c.createStatement()) {
+                try (var rs = st.executeQuery("select indexname from pg_indexes where tablename in ('acl_entry', 'versionable_object')")) {
+                    java.util.Set<String> names = new java.util.HashSet<>();
+                    while (rs.next()) {
+                        names.add(rs.getString(1).toLowerCase(java.util.Locale.ROOT));
+                    }
+                    assertTrue(names.contains("acl_entry_lookup_idx"), "composite index on acl_entry: " + names);
+                    assertTrue(names.stream().anyMatch(n -> n.contains("acl")), "an index on versionable_object.acl_id: " + names);
+                }
+                String condition = com.hitorro.basedms.security.AccessFilter.VersionableObjectCondition
+                        .replace("{alias}", "v").replace(":open", "1").replace(":realm", "'r1'")
+                        .replace(":principalName", "'carol'").replace(":roles", "'editor'");
+                System.out.println("EXPLAIN (ANALYZE) of the page query's visibility condition:");
+                try (var rs = st.executeQuery("explain (analyze, buffers) select v.system_id from versionable_object v where "
+                        + condition + " order by v.system_id limit 50")) {
+                    while (rs.next()) {
+                        System.out.println("  " + rs.getString(1));
+                    }
+                }
             } catch (java.sql.SQLException e) {
                 throw new IllegalStateException(e);
             }

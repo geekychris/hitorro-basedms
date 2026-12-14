@@ -31,6 +31,10 @@ import org.hibernate.event.spi.PostLoadEventListener;
 public class HTHibernateLoadListener implements PostLoadEventListener {
     public void onPostLoad(PostLoadEvent postLoadEvent) {
         Object o = postLoadEvent.getEntity();
+        if (o instanceof com.hitorro.base.objects.User u
+                && com.hitorro.basedms.session.DMSSession.masksCredentials(postLoadEvent.getSession())) {
+            u.maskCredentials();
+        }
         TypeManager.executeTrigger(OnTrigger.TriggerType.OnLoad, o, true);
     }
 }

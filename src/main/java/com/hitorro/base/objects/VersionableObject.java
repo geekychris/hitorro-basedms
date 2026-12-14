@@ -1015,6 +1015,17 @@ public class VersionableObject extends GuidBaseType implements com.hitorro.util.
     }
 
     /**
+     * Kept so subclasses that override or call the 4.2.0 form still compile. Without a session only the first branch
+     * (the stored pointer) is known.
+     *
+     * @deprecated since 4.3.0, use {@link #visitVersionTreeAux(com.hitorro.basedms.session.DMSSession, com.hitorro.basedms.VersionableObjectVisitor)}
+     */
+    @Deprecated
+    protected boolean visitVersionTreeAux(com.hitorro.basedms.VersionableObjectVisitor visitor) {
+        return visitVersionTreeAux(null, visitor);
+    }
+
+    /**
      * Visit every version of the tree once, depth first: a version, then its next versions, then each branch (in label
      * order). The visitor returns false to stop.
      *

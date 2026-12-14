@@ -301,7 +301,43 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
      */
     public void setSecurityModel(DMSSecurityModel model) {
         this.securityModel = model == null ? DMSOpenSecurityModel.m : model;
+        warnAboutCustomSecurityService(this.securityModel);
         applyAccessFilter();
+    }
+
+    /**
+     * True if entities loaded in this Hibernate session must not expose credentials: the session belongs to a
+     * {@code DMSSession} that is not a system session and has security on (admins included).
+     */
+    public static boolean masksCredentials(org.hibernate.engine.spi.SharedSessionContractImplementor hibernateSession) {
+        return hibernateSession instanceof org.hibernate.Session hs
+                && Boolean.TRUE.equals(hs.getProperties().get(MaskCredentialsProperty));
+    }
+
+    private static final String MaskCredentialsProperty = "hitorro.dms.maskCredentials";
+
+    private static final java.util.Set<Class<?>> WarnedServices = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /**
+     * Since 4.3.0 list visibility is a Hibernate filter and {@link SecurityService#applyReadFilter} is no longer called.
+     * A custom service that relied on it would silently stop filtering lists, so say so once per class.
+     */
+    private static void warnAboutCustomSecurityService(DMSSecurityModel model) {
+        if (!model.isEnabled()) {
+            return;
+        }
+        SecurityService service = model.getSecurityService();
+        if (service == null || service instanceof com.hitorro.basedms.security.AclSecurityService
+                || service instanceof com.hitorro.basedms.security.OpenSecurityService
+                || service instanceof com.hitorro.basedms.security.RealmSecurityService) {
+            return;
+        }
+        if (WarnedServices.add(service.getClass())) {
+            Log.dmssession.warn("custom SecurityService %s is in use. Since 4.3.0 query results are filtered by the"
+                    + " dmsAccess Hibernate filter (ACLs and realm) and applyReadFilter/bind are no longer called;"
+                    + " only canRead/canWrite/has(...) are consulted for single objects. Check that list visibility"
+                    + " is what you expect.", service.getClass().getName());
+        }
     }
 
     /**
@@ -345,6 +381,7 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
         if (m_session == null || !m_session.isOpen()) {
             return;
         }
+        m_session.setProperty(MaskCredentialsProperty, securityOn() && !isSystemSession());
         if (accessFilterWanted()) {
             AccessFilter.enable(m_session, !principal.isAnonymous(), principal.realm(), principal.userName(), principal.roles());
         } else {

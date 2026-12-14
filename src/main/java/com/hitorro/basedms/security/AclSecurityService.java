@@ -44,7 +44,7 @@ import java.util.Objects;
  * read, write and delete. A {@link User} row is only visible to itself, administrators and the system.
  *
  * <p>The same rule is written in SQL as the {@link AccessFilter}, which is what queries see; this is the form for
- * objects that are loaded by id. {@code AccessFilterAgreementTest} keeps them in step.
+ * objects that are loaded by id. {@code AccessFilterListingTest} keeps them in step.
  */
 public final class AclSecurityService implements SecurityService {
     public static final AclSecurityService INSTANCE = new AclSecurityService();

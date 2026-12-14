@@ -38,7 +38,7 @@ import java.util.List;
  *       the principal (user name, one of its roles, the owner, the world) with a level of BROWSE or more.</li>
  * </ul>
  * {@link AclSecurityService} implements the same rule in Java for objects loaded by id, which Hibernate filters do not
- * cover; {@code AccessFilterAgreementTest} keeps the two in step. Hibernate applies a filter to every reference of the
+ * cover; {@code AccessFilterListingTest} (a generated matrix) keeps the two in step. Hibernate applies a filter to every reference of the
  * entity in a query, including subqueries and joins, which is why this replaced rewriting the HQL text.
  */
 public final class AccessFilter {

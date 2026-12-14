@@ -21,11 +21,18 @@ rewrite only reached the root entity of a query.
 2. **Enforcement in the database, by a Hibernate `@Filter`.** `dmsAccess` is declared on `VersionableObject` and `Content`
    and applies to every reference of the entity in a query, including subqueries and joins. Its SQL is generated from
    one place (`AccessFilter`), and a generated matrix test checks it against the Java evaluation (`canRead`) for every
-   principal. The HQL rewriter and `HqlClauses` are removed; the old `SecurityService.applyReadFilter` and `bind` remain as
-   deprecated hooks that return the query unchanged. The row post-filter stays as a second line.
+   principal. The session no longer rewrites HQL. `HqlClauses`, `RealmSecurityService` (with its `applyReadFilter`) and the protected
+   `VersionableObject.visitVersionTreeAux(visitor)` are kept, deprecated, for one release so that code compiled against
+   4.2.0 still compiles; `SecurityService.applyReadFilter` and `bind` are deprecated default methods that return the query
+   unchanged and are never called. A custom `SecurityService` that relied on them would silently stop filtering lists, so
+   `DMSSession.setSecurityModel` logs a warning once per such class. The row post-filter stays as a second line.
 3. **User rows** are readable only by the user, administrators and the system. The password hash and activation token
-   are never serialized and never returned, not even to administrators; HQL naming them is refused for non-system
-   sessions; `User.authenticate` (system sessions) is the one way to check a password.
+   never leave the DMS, not even to administrators: HQL naming them is refused for non-system sessions; a `User` entity
+   loaded by a non-system session is masked (its getters return null and it is not serialized). The fields themselves keep
+   their values, so Hibernate's dirty check sees no change and cannot write null over the stored hash when such an entity
+   is saved. `User.authenticate` (system sessions) is the one way to check a password. Masking, the credential scan in
+   HQL and the access filter apply only when security is on (as in phase 1); with security off, every session is trusted
+   and can read credentials.
 4. **Version labels** are rows (`version_label`) unique on (tree, label). CURRENT is a row maintained by the system;
    LATEST is virtual (head of the main line). Both names are reserved. Label changes of one tree are serialised by a row
    lock on the tree root.
@@ -71,4 +78,7 @@ rewrite only reached the root entity of a query.
 - Read-content events can be lost if the process dies with events still queued.
 - Rows without an ACL follow the realm rule, which is coarser than ACLs; the backfill command exists to remove them.
 - Changes flushed by an auto-flush outside `commit` and `update` are not audited as updates.
-- The performance of the filter on PostgreSQL at 100,000 objects is not measured in this sandbox (no PostgreSQL).
+- The performance of the filter on PostgreSQL at 100,000 objects is not measured in this sandbox (no PostgreSQL). The
+  operator runs `AccessFilterPerformancePostgresTest` (`-Ddms.perf=true`), which prints EXPLAIN (ANALYZE), before merging.
+- `branchVersion` is no longer written; a 4.2.0 binary running on a migrated database sees branches made by 4.3.0 only through
+  the first one. Do not run both versions against one database for branch work.

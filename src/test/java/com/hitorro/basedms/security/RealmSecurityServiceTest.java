@@ -89,12 +89,56 @@ class RealmSecurityServiceTest {
     }
 
     @Test
-    void theDeprecatedRewritingHooksNowReturnTheQueryUnchanged() {
-        // since 4.3.0 the dmsAccess Hibernate filter does what the HQL rewriting did
+    void readFilterGoesBeforeOrderByAndGroupBy() {
+        String f = svc.applyReadFilter("from VersionableObject s join s.containers c where c.id = :id order by s.title", "s", alice);
+        assertEquals("from VersionableObject s join s.containers c where (c.id = :id) and "
+                + "((s.realm = :__secRealm or s.realm is null)) order by s.title", f);
+        String g = svc.applyReadFilter("select s.state, count(s) from VersionableObject s group by s.state", "s", alice);
+        assertTrue(g.contains("where (s.realm = :__secRealm or s.realm is null) group by s.state"), g);
+    }
+
+    @Test
+    void readFilterAddsAWhereWhenThereIsNone() {
+        String f = svc.applyReadFilter("from VersionableObject s", "s", alice);
+        assertEquals("from VersionableObject s where (s.realm = :__secRealm or s.realm is null)", f);
+        String h = svc.applyReadFilter("from VersionableObject s order by s.id", "s", alice);
+        assertEquals("from VersionableObject s where (s.realm = :__secRealm or s.realm is null) order by s.id", h);
+    }
+
+    @Test
+    void anOrInTheExistingConditionCannotEscapeTheFilter() {
+        String f = svc.applyReadFilter("from VersionableObject s where s.title = :a or s.title = :b", "s", alice);
+        assertTrue(f.contains("where (s.title = :a or s.title = :b) and ("), f);
+    }
+
+    @Test
+    void keywordsInsideSubqueriesAndStringsAreIgnored() {
+        String q = "from VersionableObject s where s.id in (select o.id from VersionableObject o where o.title = 'order by x') order by s.id";
+        String f = svc.applyReadFilter(q, "s", alice);
+        assertTrue(f.endsWith(" order by s.id"), f);
+        assertTrue(f.contains("(s.id in (select o.id from VersionableObject o where o.title = 'order by x')) and ("), f);
+    }
+
+    @Test
+    void adminHqlIsLeftUnchanged() {
         String hql = "from VersionableObject s where s.id = :id order by s.id";
-        assertSame(hql, svc.applyReadFilter(hql, "s", alice));
         assertSame(hql, svc.applyReadFilter(hql, "s", admin));
-        assertSame(hql, svc.applyReadFilter(hql, null, DMSPrincipal.ANONYMOUS));
+    }
+
+    @Test
+    void aPrincipalWithoutARealmSeesOnlyRealmlessObjectsAndAnonymousNothing() {
+        assertEquals("from VersionableObject s where s.realm is null", svc.applyReadFilter("from VersionableObject s", "s", noRealm));
+        assertEquals("from VersionableObject s where 1 = 0", svc.applyReadFilter("from VersionableObject s", "s", DMSPrincipal.ANONYMOUS));
+    }
+
+    @Test
+    void theRootAliasIsDetectedWhenNotGiven() {
+        assertEquals("from VersionableObject s where (s.realm = :__secRealm or s.realm is null)",
+                svc.applyReadFilter("from VersionableObject s", null, alice));
+        assertEquals("select f from Folder as f where (f.realm = :__secRealm or f.realm is null)",
+                svc.applyReadFilter("select f from Folder as f", null, alice));
+        assertEquals("from Folder where (realm = :__secRealm or realm is null)",
+                svc.applyReadFilter("from Folder", null, alice));
     }
 
     @Test
@@ -103,5 +147,13 @@ class RealmSecurityServiceTest {
         assertTrue(p.hasRole("ADMIN"));
         assertTrue(p.isAdmin());
         assertNull(p.realm());
+    }
+
+    @Test
+    void theAclServiceLeavesTheQueryAloneBecauseTheHibernateFilterDoesTheWork() {
+        // since 4.3.0 the dmsAccess Hibernate filter does what the HQL rewriting did
+        String hql = "from VersionableObject s where s.id = :id order by s.id";
+        assertSame(hql, AclSecurityService.INSTANCE.applyReadFilter(hql, "s", alice));
+        assertSame(hql, AclSecurityService.INSTANCE.applyReadFilter(hql, null, DMSPrincipal.ANONYMOUS));
     }
 }

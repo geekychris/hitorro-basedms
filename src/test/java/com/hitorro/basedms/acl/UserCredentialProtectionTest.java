@@ -85,7 +85,10 @@ class UserCredentialProtectionTest extends AclTestBase {
         String raw = pw();
         makeUser("victim3", raw);
         User u = usersNamed(as(ADMIN), "victim3").get(0);
-        assertNotNull(u.getPasswordHash(), "the row has one");
+        assertNull(u.getPasswordHash(), "an entity loaded by a non-system session does not carry the hash");
+        assertNull(u.getActivationToken());
+        assertTrue(u.isCredentialsMasked());
+        assertNotNull(usersNamed(system(), "victim3").get(0).getPasswordHash(), "the row has one, the system session sees it");
         // no JSON mapper on this module's classpath: every accessor the mappers use is excluded by annotation
         for (String m : new String[]{"getPasswordHash", "setPasswordHash", "getActivationToken", "setActivationToken", "getPassword"}) {
             java.lang.reflect.Method method = java.util.Arrays.stream(User.class.getMethods())
@@ -111,5 +114,28 @@ class UserCredentialProtectionTest extends AclTestBase {
         assertNull(User.authenticate(sys, "victim5", raw + "x"));
         assertNull(User.authenticate(sys, "nobody", raw));
         assertThrows(SecurityException.class, () -> User.authenticate(as(ADMIN), "victim5", raw));
+    }
+
+    @Test
+    void anEntityLoadedByAnAdminOrByTheUserItselfNeverCarriesTheCredentials() throws Exception {
+        String raw = pw();
+        makeUser("victim6", raw);
+        DMSPrincipal self = new DMSPrincipal("victim6", "victim6", Set.of(), "r1");
+        for (DMSSession s : new DMSSession[]{as(ADMIN), as(self)}) {
+            User u = usersNamed(s, "victim6").get(0);
+            assertNull(u.getPasswordHash());
+            assertNull(u.getActivationToken());
+        }
+    }
+
+    @Test
+    void savingAMaskedUserDoesNotWriteNullOverTheStoredHash() {
+        String raw = pw();
+        makeUser("victim7", raw);
+        DMSSession admin = as(ADMIN);
+        User u = usersNamed(admin, "victim7").get(0);
+        u.setDisplayName("renamed");
+        admin.commit();
+        assertNotNull(User.authenticate(system(), "victim7", raw), "the password still works");
     }
 }
