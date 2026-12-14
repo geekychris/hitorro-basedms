@@ -77,9 +77,11 @@ public class User extends VersionableObject {
     @Column(name = "displayName", length = 80)
     private String _displayName;
     
-    // Legacy plaintext column. Never written any more: the startup migration (PasswordMigration) hashes any value
-    // left here into passwordHash and nulls it. The column stays (nullable) so a rollback still starts.
-    @Column(name = "password", length = 40)
+    // Legacy plaintext column (4.0.0 and earlier). Mapped read-only: Hibernate never inserts or updates it, and no
+    // code reads it for authentication. The startup migration (PasswordMigration) hashes a value found here into
+    // passwordHash with plain JDBC and leaves the column alone, so a rollback to 4.0.0 still logs those users in.
+    // Only the opt-in erase step (dms.security.erasePlaintextPasswords=true) nulls it.
+    @Column(name = "password", length = 40, insertable = false, updatable = false)
     private String _password;
 
     // OIDC subject ("sub") bound on the first verified-email match; used by the REST API.
@@ -173,10 +175,11 @@ public class User extends VersionableObject {
     }
 
     /**
-     * Passwords are no longer stored. Always null; use {@link #getPasswordHash()} and
-     * {@link com.hitorro.basedms.auth.PasswordHasher}.
+     * Plaintext passwords are not exposed any more. <b>Behaviour change in 4.1.0:</b> this always returns null (4.0.0
+     * returned the plaintext column), even when the legacy column still holds a value. Use {@link #checkPassword} or
+     * {@link #getPasswordHash()} with {@link com.hitorro.basedms.auth.PasswordHasher}.
      *
-     * @deprecated plaintext passwords are not kept
+     * @deprecated plaintext passwords are not readable
      */
     @Deprecated
     public String getPassword() {
@@ -206,17 +209,6 @@ public class User extends VersionableObject {
      */
     public boolean checkPassword(String raw) {
         return PasswordHasher.get().matches(raw, passwordHash);
-    }
-
-    /**
-     * The legacy plaintext column; for the password migration only.
-     */
-    public String legacyPlaintextPassword() {
-        return _password;
-    }
-
-    public void clearLegacyPlaintextPassword() {
-        _password = null;
     }
 
     public String getOidcSubject() {

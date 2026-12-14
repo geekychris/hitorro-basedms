@@ -136,16 +136,13 @@ public class   HibernateService {
     }
 
     /**
-     * Hash and empty any plaintext user passwords left from before 4.1.0 (idempotent, see PasswordMigration).
-     * A failure must not stop the service; the affected rows keep their plaintext and the run is repeated at the
-     * next start.
+     * Hash any plaintext user passwords left from before 4.1.0 into passwordHash (the plaintext column is kept, so a
+     * rollback to 4.0.0 still works), and erase the plaintext only if dms.security.erasePlaintextPasswords=true. See
+     * PasswordMigration. A failure must not stop the service; the run is repeated at the next start.
      */
     private void migratePasswords() {
-        if (!PasswordMigration.isEnabled()) {
-            return;
-        }
         try {
-            new PasswordMigration().run();
+            PasswordMigration.runAtStartup(PasswordMigration.eraseRequested());
         } catch (RuntimeException e) {
             com.hitorro.util.typesystem.Log.typemanager.error("Password migration did not run: %s", e.getMessage());
         }

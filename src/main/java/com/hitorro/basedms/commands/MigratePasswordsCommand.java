@@ -30,15 +30,19 @@ import com.hitorro.util.commandandcontrol.ano.CommandDef;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Run the plaintext password migration by hand (it also runs at startup). Back the database up first: it cannot be
- * undone.
+ * Run the plaintext password migration by hand (it also runs at startup): hashes legacy plaintext passwords into
+ * passwordHash and keeps the plaintext column. The plaintext is erased only when
+ * dms.security.erasePlaintextPasswords=true (that part cannot be undone).
  */
-@CommandDef(command = "user.migratepasswords", description = "Hash legacy plaintext user passwords and empty the column")
+@CommandDef(command = "user.migratepasswords", description = "Hash legacy plaintext user passwords (erases the plaintext only if dms.security.erasePlaintextPasswords=true)")
 public class MigratePasswordsCommand extends Command {
     public boolean execute(String rawValue, JsonNode args, Response response, CommandSession session, RestOperations operation) throws Exception {
-        PasswordMigration.Result r = new PasswordMigration().run();
+        PasswordMigration m = new PasswordMigration();
+        PasswordMigration.Result r = m.run();
+        int erased = PasswordMigration.eraseRequested() ? m.erasePlaintext() : 0;
         if (r.clean()) {
-            this.writeSuccess(response, "Password migration: %s examined, %s hashed, %s kept", r.examined(), r.hashed(), r.kept());
+            this.writeSuccess(response, "Password migration: %s examined, %s hashed, %s already hashed, %s plaintext erased",
+                    r.examined(), r.hashed(), r.kept(), erased);
         } else {
             this.writeSimpleError(response, "Password migration: %s of %s rows failed (ids %s)", r.failed(), r.examined(), r.failedIds());
         }

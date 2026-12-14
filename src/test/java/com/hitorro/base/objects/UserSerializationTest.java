@@ -179,7 +179,7 @@ class UserSerializationTest {
         assertTrue(back.checkPassword(pw));
         assertFalse(back.checkPassword(pw + "x"));
         assertNull(back.getPassword(), "the plaintext is not retained");
-        assertNull(back.legacyPlaintextPassword(), "not even in the legacy column");
+        assertNull(legacyColumnValue(back), "not even in the legacy column");
         // and serializing it again does not bring it back
         User again = sample(marker, "unused-" + UUID.randomUUID());
         again.setPasswordHash(back.getPasswordHash());
@@ -209,5 +209,12 @@ class UserSerializationTest {
         assertTrue(back.checkPassword(pw));
         assertNull(back.getPassword());
         assertEquals(Set.of(), back.getRoles());
+    }
+
+    /** the read-only legacy plaintext field, which deserialisation must never fill */
+    private static Object legacyColumnValue(User u) throws Exception {
+        java.lang.reflect.Field f = User.class.getDeclaredField("_password");
+        f.setAccessible(true);
+        return f.get(u);
     }
 }
