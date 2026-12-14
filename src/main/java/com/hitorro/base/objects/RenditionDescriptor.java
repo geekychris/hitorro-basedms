@@ -37,8 +37,57 @@ public class RenditionDescriptor extends BaseType {
     @Column(name = "m_format")
     private String format;
     
+    /** The format of the rendition. New code states what it wants here (and in {@link #modifier}), not as width and height. */
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "target_format_id")
+    private Format targetFormat;
+
+    /** Size or page selector, e.g. {@code thumb_256} or {@code page_3}; empty for the whole content at its natural size. */
+    @Column(name = "modifier", length = 64)
+    private String modifier;
+
+    /** Transformer options as a flat JSON object (quality, dpi, ...); null for none. */
+    @Column(name = "options", length = 1000)
+    private String options;
+
     public RenditionDescriptor() {
         super();
+    }
+
+    /** A descriptor that asks for a format with a modifier. */
+    public RenditionDescriptor(String name, Format targetFormat, String modifier) {
+        this();
+        this.name = name;
+        setTargetFormat(targetFormat);
+        this.modifier = modifier;
+    }
+
+    public Format getTargetFormat() {
+        return targetFormat;
+    }
+
+    /** Also fills the legacy {@code format} string with the format's name, so older readers still see something. */
+    public void setTargetFormat(Format targetFormat) {
+        this.targetFormat = targetFormat;
+        if (targetFormat != null) {
+            this.format = targetFormat.getName();
+        }
+    }
+
+    public String getModifier() {
+        return modifier;
+    }
+
+    public void setModifier(String modifier) {
+        this.modifier = modifier;
+    }
+
+    public String getOptions() {
+        return options;
+    }
+
+    public void setOptions(String options) {
+        this.options = options;
     }
     
     // Getters and Setters

@@ -185,6 +185,25 @@ public class TransformJobParameters extends JobParameters implements HTSerializa
         addContentAsChildOfContent = flag;
     }
 
+    /** Marks a rendition job (see RenditionService); kept in the transformer name so the serialized form is unchanged. */
+    private static final String RenditionMarker = "rendition:";
+
+    /** The id of the rendition Content row this job fills, or null for an ordinary transform job. */
+    public Long getRenditionContentId() {
+        if (transformer != null && transformer.startsWith(RenditionMarker)) {
+            try {
+                return Long.valueOf(transformer.substring(RenditionMarker.length()));
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    public void setRenditionContentId(Long id) {
+        transformer = id == null ? null : RenditionMarker + id;
+    }
+
     public String getTemplateGuid() {
         return templateGuid;
     }

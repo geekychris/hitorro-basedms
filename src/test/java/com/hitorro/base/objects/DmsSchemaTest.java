@@ -40,6 +40,7 @@ class DmsSchemaTest {
             DomainInfo.class, NamedLongEntry.class, RssFeedIn.class, ScheduledJob.class,
             WorkFlowItem.class, WorkFlowItemEntry.class, OutstandingWorkflowItem.class,
             Acl.class, AclEntry.class, VersionLabel.class, AuditEvent.class,
+            Format.class, RenditionPolicy.class, FolderMigrationLog.class,
     };
 
     private SessionFactory sessionFactory;
@@ -125,7 +126,9 @@ class DmsSchemaTest {
                             }
                         }
                     }
-                    if (!found.contains(e.getKey())) {
+                    // H2 makes a unique index a constraint and names its index <name>_index_<n>
+                    boolean h2UniqueIndex = found.stream().anyMatch(n -> n.startsWith(e.getKey() + "_index_"));
+                    if (!found.contains(e.getKey()) && !h2UniqueIndex) {
                         problems.add("index " + e.getKey() + " missing on " + e.getValue() + " (has " + found + ")");
                     }
                 }

@@ -36,7 +36,8 @@ class QueryPathGuardTest {
                     "AuditService.java", "the audit trail is listed after the BROWSE and view_audit checks of DMSSession.listAudit",
                     "AclService.java", "ACL templates are looked up by name for inheritance; the ACL rows are not protected data",
                     "Phase2Migration.java", "looks up the view_audit permission on a system session",
-                    "CheckoutService.java", "the lock is taken and released by conditional updates of the lock columns"),
+                    "CheckoutService.java", "the lock is taken and released by conditional updates of the lock columns",
+                    "FolderService.java", "folder names are unique among all siblings, visible or not, and a rename rewrites every descendant path"),
             "withoutAccessFilter", Map.of(
                     "DMSSession.java", "defines it",
                     "VersionTree.java", "branch children are read whatever the principal may see",
@@ -47,20 +48,25 @@ class QueryPathGuardTest {
                     "JDBCUtils.java", "opens a system session",
                     "PasswordMigration.java", "schema/data migration on a system session",
                     "Phase2Migration.java", "phase 2 data migration on a system session",
+                    "FolderMigration.java", "phase 3 folder migration on a system session",
+                    "FormatBackfillCommand.java", "operator command on a system session",
                     "AclBackfillCommand.java", "operator command on a system session"),
             "createSQLQuery", Map.of(
                     "DMSSession.java", "defines it (checks for a system session)",
                     "DumpWorkflowTranscodeQueue.java", "operator debug command, lists guids on a system session"),
             // a system session is full access: only these internal, non-request code paths may open one
-            "getSystemSession", Map.of(
-                    "DMSSessionFactory.java", "defines it",
-                    "ApiTokenCommand.java", "command line token administration",
-                    "DumpWorkflowTranscodeQueue.java", "operator debug command",
-                    "JDBCUtils.java", "internal JDBC helper",
-                    "PasswordMigration.java", "schema/data migration",
-                    "AuditQueue.java", "writes queued read-content audit events",
-                    "Phase2Migration.java", "phase 2 data migration",
-                    "AclBackfillCommand.java", "operator command that gives objects without an ACL the default ACL"));
+            "getSystemSession", Map.ofEntries(
+                    Map.entry("DMSSessionFactory.java", "defines it"),
+                    Map.entry("ApiTokenCommand.java", "command line token administration"),
+                    Map.entry("DumpWorkflowTranscodeQueue.java", "operator debug command"),
+                    Map.entry("JDBCUtils.java", "internal JDBC helper"),
+                    Map.entry("PasswordMigration.java", "schema/data migration"),
+                    Map.entry("AuditQueue.java", "writes queued read-content audit events"),
+                    Map.entry("RenditionService.java", "renditions are made and their status written by the system after a commit, and an on-demand request is queued as the system once the caller's READ was checked"),
+                    Map.entry("Phase2Migration.java", "phase 2 data migration"),
+                    Map.entry("FolderMigration.java", "phase 3 folder migration"),
+                    Map.entry("FormatBackfillCommand.java", "operator command that sets the format of contents"),
+                    Map.entry("AclBackfillCommand.java", "operator command that gives objects without an ACL the default ACL")));
 
     /** deprecated since 4.2.0: the constraint is pasted into the query text */
     private static final List<Pattern> DEPRECATED = List.of(

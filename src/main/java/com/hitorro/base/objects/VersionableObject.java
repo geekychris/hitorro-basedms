@@ -570,7 +570,11 @@ public class VersionableObject extends GuidBaseType implements com.hitorro.util.
         HashSet<Content> temp = new HashSet<Content>();
         // have to copy this way because of hibernate
         for (Content c : orig.contents) {
-            temp.add(c);
+            // renditions are not copied forward: the rendition policy makes them for the new version, and the old
+            // version keeps its own (a rendition is a child of its content, never a content of the version itself)
+            if (c.getParentRendition() == null) {
+                temp.add(c);
+            }
         }
         contents = temp;
 
@@ -583,7 +587,7 @@ public class VersionableObject extends GuidBaseType implements com.hitorro.util.
         owner = orig.owner;
         acl = orig.acl;
 
-        for (Content c : orig.contents) {
+        for (Content c : temp) {
             c.incrementRefCount();
         }
 

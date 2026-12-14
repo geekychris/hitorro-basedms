@@ -108,6 +108,48 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
     private String clientIp = null;
     // while > 0 the session does not write update / new-version audit events (a service writes its own)
     private int quietAudit = 0;
+
+    /** Work to do once the current transaction has committed (dropped on rollback). */
+    private final List<Runnable> afterCommit = new ArrayList<>();
+
+    /** Told, after commit, about every object or version that was persisted through a session (see RenditionService). */
+    public interface VersionListener {
+        /**
+         * @param guid       the persisted object or version
+         * @param newVersion true for a version made from another one (check-in), false for a first version
+         */
+        void versionPersisted(DMSSession session, String guid, boolean newVersion);
+    }
+
+    private static final List<VersionListener> versionListeners = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    public static void addVersionListener(VersionListener l) {
+        versionListeners.add(l);
+    }
+
+    public static void removeVersionListener(VersionListener l) {
+        versionListeners.remove(l);
+    }
+
+    /** Runs {@code r} after this session's transaction commits; a failure in it is logged and never reaches the caller. */
+    public void afterCommit(Runnable r) {
+        afterCommit.add(r);
+    }
+
+    private void runAfterCommit() {
+        if (afterCommit.isEmpty()) {
+            return;
+        }
+        List<Runnable> todo = new ArrayList<>(afterCommit);
+        afterCommit.clear();
+        for (Runnable r : todo) {
+            try {
+                r.run();
+            } catch (RuntimeException e) {
+                Log.dmssession.error("after-commit work failed: %s", e.getMessage());
+            }
+        }
+    }
     /** Versions whose pending change already has an update event; cleared when the change is flushed or rolled back. */
     private final Set<Object> updateAudited = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
     // objects whose acl / owner change was authorised through setAcl / setOwner (identity)
@@ -435,7 +477,8 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
     public void persistSupport(Object o) {
         ensureSession();
         if (!(o instanceof Acl || o instanceof com.hitorro.base.objects.AclEntry || o instanceof com.hitorro.base.objects.VersionLabel
-                || o instanceof AuditEvent)) {
+                || o instanceof AuditEvent || o instanceof com.hitorro.base.objects.Format
+                || o instanceof com.hitorro.base.objects.RenditionPolicy)) {
             throw new IllegalArgumentException("not a support entity: " + o.getClass().getName());
         }
         m_session.persist(o);
@@ -893,6 +936,10 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
                 }
             });
             m_session.persist(vo);
+            if (!versionListeners.isEmpty() && !(vo instanceof User)) {
+                String persistedGuid = vo.getGuid();
+                afterCommit(() -> versionListeners.forEach(l -> l.versionPersisted(this, persistedGuid, newVersion)));
+            }
             if (vo instanceof User u && u.getOwner() == null) {
                 u.setOwner(u);   // a user owns itself
                 authorizedOwnership.add(u);
@@ -1550,6 +1597,7 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
     }
 
     public void rollback() {
+        afterCommit.clear();
         authorizedOwnership.clear();
         updateAudited.clear();
         //TODO UPDATE
@@ -1585,6 +1633,7 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
             snapshotVersionStampsPostCommit();
             m_transaction = null;
             applyRemoveListPostCommit();
+            runAfterCommit();
         }
     }
 

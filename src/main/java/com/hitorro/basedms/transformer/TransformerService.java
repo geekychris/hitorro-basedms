@@ -145,6 +145,12 @@ public class TransformerService {
 
     public String start(boolean dbInit) {
         startJobQueue();
+        try {
+            // formats from the graph, the default rendition policy, and the listener that applies policies
+            com.hitorro.basedms.rendition.RenditionService.bootstrap();
+        } catch (RuntimeException e) {
+            com.hitorro.basedms.transformer.Log.transformer.error("Rendition policies are not active: %s", e.getMessage());
+        }
         return null;
     }
 

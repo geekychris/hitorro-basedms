@@ -80,7 +80,12 @@ import java.util.Set;
                 @com.hitorro.util.typesystem.annotation.ViewClassReference(name = com.hitorro.util.typesystem.annotation.ViewClassReference.EditView, viewClass = Content.ContentEditView.class),
                 @com.hitorro.util.typesystem.annotation.ViewClassReference(name = com.hitorro.util.typesystem.annotation.ViewClassReference.InspectView, viewClass = Content.ContentInspectView.class)})
 public class Content extends GuidBaseType implements com.hitorro.basedms.CategoryBaseInterface, com.hitorro.basedms.ContentProperties {
-    public static final int SerializationVersion = 1;
+    public static final int SerializationVersion = 2;
+    /** What {@link #getSerializationVersion()} reports to the base classes, which only know their own layout. */
+    private static final int BaseLayoutVersion = 1;
+
+    /** Status of a rendition that is queued or running, done, or given up on (until the next retry). */
+    public static final String RenditionPending = "pending", RenditionReady = "ready", RenditionFailed = "failed";
     private static com.hitorro.basedms.NamedLong ContentIdNamedLong = com.hitorro.basedms.NamedLong.registerNamedLong("fscontentid", 1, 100, "unique content file name ids");
     
     @ElementCollection(fetch = FetchType.LAZY)
@@ -122,6 +127,33 @@ public class Content extends GuidBaseType implements com.hitorro.basedms.Categor
     
     @Column(name = "contentTypeLiteral")
     private String contentTypeLiteral;
+
+    /** The format of this content; {@code contentTypeLiteral} is kept in step for older readers. Null until set or resolved. */
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "format_id")
+    private Format format;
+
+    /** Size or page selector of a rendition, e.g. {@code thumb_256} or {@code page_3}. */
+    @Column(name = "pageModifier", length = 64)
+    private String pageModifier;
+
+    /** For a rendition: pending, ready or failed. Null for a content that is not a rendition. */
+    @Column(name = "renditionStatus", length = 16)
+    private String renditionStatus;
+
+    @Column(name = "renditionError", length = 2000)
+    private String renditionError;
+
+    @Column(name = "renditionAttempts")
+    private Integer renditionAttempts;
+
+    /** The content a rendition was made from (an intermediate rendition for a multi-step path). */
+    @Column(name = "sourceContentId")
+    private Long sourceContentId;
+
+    /** The RenditionDescriptor that asked for this rendition. */
+    @Column(name = "renditionDescriptorId")
+    private Long renditionDescriptorId;
     
     @OneToMany(mappedBy = "parentRendition", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
     private Set<Content> renditions = new HashSet<Content>();
@@ -471,6 +503,74 @@ public class Content extends GuidBaseType implements com.hitorro.basedms.Categor
         this.contentTypeLiteral = s;
     }
 
+    public Format getFormat() {
+        return format;
+    }
+
+    /** Sets the format and keeps the content type literal in step with its MIME type (backward compatibility). */
+    public void setFormat(Format format) {
+        this.format = format;
+        if (format != null && format.getMimeType() != null) {
+            ContentType ct = ContentTypeCache.getCache().getContentTypeByMimeType(format.getMimeType());
+            if (ct != null) {
+                setContentTypeLiteral(ct.getSoftGuid());
+            }
+        }
+    }
+
+    /** Sets the format without touching the content type literal (no content type cache needed). */
+    void setFormatOnly(Format format) {
+        this.format = format;
+    }
+
+    public String getPageModifier() {
+        return pageModifier;
+    }
+
+    public void setPageModifier(String pageModifier) {
+        this.pageModifier = pageModifier;
+    }
+
+    public String getRenditionStatus() {
+        return renditionStatus;
+    }
+
+    public void setRenditionStatus(String renditionStatus) {
+        this.renditionStatus = renditionStatus;
+    }
+
+    public String getRenditionError() {
+        return renditionError;
+    }
+
+    public void setRenditionError(String renditionError) {
+        this.renditionError = renditionError == null || renditionError.length() <= 2000 ? renditionError : renditionError.substring(0, 2000);
+    }
+
+    public int getRenditionAttempts() {
+        return renditionAttempts == null ? 0 : renditionAttempts;
+    }
+
+    public void setRenditionAttempts(int attempts) {
+        this.renditionAttempts = attempts;
+    }
+
+    public Long getSourceContentId() {
+        return sourceContentId;
+    }
+
+    public void setSourceContentId(Long sourceContentId) {
+        this.sourceContentId = sourceContentId;
+    }
+
+    public Long getRenditionDescriptorId() {
+        return renditionDescriptorId;
+    }
+
+    public void setRenditionDescriptorId(Long renditionDescriptorId) {
+        this.renditionDescriptorId = renditionDescriptorId;
+    }
+
     public Blob getBlobContent() {
         return blob;
     }
@@ -720,7 +820,7 @@ public class Content extends GuidBaseType implements com.hitorro.basedms.Categor
      */
     public void serialize(HTObjectOutputStream os)
             throws IOException, StoreException {
-        os.writeInt(getSerializationVersion());
+        os.writeInt(SerializationVersion);
         super.serialize(os);
         boolean writeContent = os.includeContent();
 
@@ -770,6 +870,13 @@ public class Content extends GuidBaseType implements com.hitorro.basedms.Categor
             // we dont write out the content
             os.writeLong(0);
         }
+        // version 2
+        os.writeString(format == null ? null : format.getName());
+        os.writeString(pageModifier);
+        os.writeString(renditionStatus);
+        os.writeString(renditionError);
+        os.writeInt(renditionAttempts == null ? 0 : renditionAttempts);
+        os.writeLong(sourceContentId == null ? 0L : sourceContentId);
     }
 
     public void deserialize(HTObjectInputStream is)
@@ -778,6 +885,7 @@ public class Content extends GuidBaseType implements com.hitorro.basedms.Categor
         super.deserialize(is);
         switch (version) {
             case 1:
+            case 2:
                 storeName = is.readString();
                 originalFileName = is.readString();
                 fileName = is.readString();
@@ -815,14 +923,32 @@ public class Content extends GuidBaseType implements com.hitorro.basedms.Categor
                         this.setContentAux(st, this.originalFileName, wrapper);
                     }
                 }
-
+                if (version >= 2) {
+                    // the format itself is a row of its own: only its name travels, FormatService resolves it again
+                    formatNameFromStream = is.readString();
+                    pageModifier = is.readString();
+                    renditionStatus = is.readString();
+                    renditionError = is.readString();
+                    int attempts = is.readInt();
+                    renditionAttempts = attempts == 0 ? null : attempts;
+                    long src = is.readLong();
+                    sourceContentId = src == 0 ? null : src;
+                }
         }
 
 
     }
 
     public int getSerializationVersion() {
-        return SerializationVersion;
+        return BaseLayoutVersion;
+    }
+
+    /** Name of the format read from a version 2 stream, until a session resolves it; null otherwise. */
+    @Transient
+    private transient String formatNameFromStream;
+
+    public String getFormatNameFromStream() {
+        return formatNameFromStream;
     }
 
     // category stuff

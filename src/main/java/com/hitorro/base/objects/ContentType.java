@@ -144,6 +144,9 @@ public class ContentType extends GuidBaseType {
      * @return true if this content type has this extension
      */
     public boolean hasExtension(String extension) {
+        if (fileExtensions == null || extension == null) {
+            return false;
+        }
         extension = extension.toLowerCase();
         for (Extension e : fileExtensions) {
             String ext = e.getFileExtension();

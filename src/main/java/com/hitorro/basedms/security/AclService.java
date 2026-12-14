@@ -26,6 +26,7 @@ import com.hitorro.base.objects.AclEntry;
 import com.hitorro.base.objects.AclLevel;
 import com.hitorro.base.objects.Container;
 import com.hitorro.base.objects.ExtendedPermit;
+import com.hitorro.base.objects.Folder;
 import com.hitorro.base.objects.User;
 import com.hitorro.base.objects.VersionableObject;
 import com.hitorro.basedms.session.DMSSession;
@@ -155,6 +156,11 @@ public final class AclService {
         Container oc = vo.getOwningContainer();
         if (oc != null) {
             a = oc.getAcl();
+            // a folder without an ACL: the nearest ancestor folder that has one
+            for (int guard = 0; a == null && oc instanceof Folder f && f.getParentFolder() != null && guard < 256; guard++) {
+                oc = f.getParentFolder();
+                a = oc.getAcl();
+            }
         }
         if (a == null && vo.getContainers() != null) {
             Optional<Acl> first = vo.getContainers().stream()

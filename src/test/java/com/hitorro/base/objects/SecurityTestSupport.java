@@ -20,7 +20,8 @@ public final class SecurityTestSupport {
             DomainInfo.class, NamedLongEntry.class, RssFeedIn.class, ScheduledJob.class, ApiToken.class,
     };
     /** Entities that are not DMS types (not registered with the TypeManager). */
-    public static final Class<?>[] SUPPORT_ENTITIES = {Acl.class, AclEntry.class, VersionLabel.class, AuditEvent.class};
+    public static final Class<?>[] SUPPORT_ENTITIES = {Acl.class, AclEntry.class, VersionLabel.class, AuditEvent.class,
+            Format.class, RenditionPolicy.class, FolderMigrationLog.class};
 
     public static Class<?>[] allEntities() {
         Class<?>[] all = java.util.Arrays.copyOf(ENTITIES, ENTITIES.length + SUPPORT_ENTITIES.length);
