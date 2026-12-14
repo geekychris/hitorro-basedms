@@ -635,6 +635,21 @@ public class VersionableObject extends GuidBaseType implements com.hitorro.util.
         canonical = so;
     }
 
+    /**
+     * A new root version is its own canonical version. The BeforePersist trigger does this as well, but only once
+     * BaseDMSService is initialized: what is persisted before that (Phase2Migration's audit permission at start-up) or
+     * without the trigger must still be a valid row. New versions have their canonical guid already.
+     */
+    @Override
+    @PrePersist
+    protected void ensureGuidBeforePersist() {
+        super.ensureGuidBeforePersist();
+        if (canonicalGuid == null && guid != null) {
+            canonicalGuid = guid;
+            canonical = this;
+        }
+    }
+
     public VersionableObject getNextVersion() {
         return nextVersion;
     }

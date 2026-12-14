@@ -35,6 +35,8 @@ public class HTHibernateLoadListener implements PostLoadEventListener {
                 && com.hitorro.basedms.session.DMSSession.masksCredentials(postLoadEvent.getSession())) {
             u.maskCredentials();
         }
-        TypeManager.executeTrigger(OnTrigger.TriggerType.OnLoad, o, true);
+        if (!com.hitorro.basedms.db.SupportEntities.is(o)) {
+            TypeManager.executeTrigger(OnTrigger.TriggerType.OnLoad, o, true);
+        }
     }
 }

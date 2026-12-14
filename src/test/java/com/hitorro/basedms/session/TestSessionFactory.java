@@ -52,9 +52,9 @@ public final class TestSessionFactory {
 
     /**
      * A Configuration as HibernateService builds one: HTIntegrator, the given entities, unquoted
-     * identifiers (Hibernate's default). Every test database starts empty, so the schema is created
-     * without a drop first (create-only: MySQL cannot drop foreign keys of tables that do not exist
-     * yet), and creation halts on the first DDL error, which Hibernate otherwise only logs (an
+     * identifiers (Hibernate's default), READ COMMITTED (HibernateUtil.setSessionFactory's default).
+     * Every test database starts empty, so the schema is created without a drop first (create-only:
+     * MySQL cannot drop foreign keys of tables that do not exist yet), and creation halts on the first DDL error, which Hibernate otherwise only logs (an
      * index that fails to create would go unnoticed).
      */
     public static Configuration configuration(String url, String user, String password, Class<?>... entities) {
@@ -65,6 +65,7 @@ public final class TestSessionFactory {
         cfg.setProperty("hibernate.connection.password", password);
         cfg.setProperty("hibernate.hbm2ddl.auto", "create-only");
         cfg.setProperty("hibernate.hbm2ddl.halt_on_error", "true");
+        HibernateUtil.setReadCommittedByDefault(cfg);
         for (Class<?> c : entities) {
             cfg.addAnnotatedClass(c);
         }

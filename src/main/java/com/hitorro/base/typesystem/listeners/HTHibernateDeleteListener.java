@@ -35,17 +35,23 @@ import java.util.Set;
 public class HTHibernateDeleteListener implements DeleteEventListener {
     public void onDelete(DeleteEvent deleteEvent) throws HibernateException {
         Object o = deleteEvent.getObject();
-        TypeManager.executeTrigger(OnTrigger.TriggerType.BeforeDelete, o, true);
+        if (!com.hitorro.basedms.db.SupportEntities.is(o)) {
+            TypeManager.executeTrigger(OnTrigger.TriggerType.BeforeDelete, o, true);
+        }
     }
 
     @Override
     public void onDelete(DeleteEvent event, DeleteContext transientEntities) throws HibernateException {
         Object o = event.getObject();
-        TypeManager.executeTrigger(OnTrigger.TriggerType.BeforeDelete, o, true);
+        if (!com.hitorro.basedms.db.SupportEntities.is(o)) {
+            TypeManager.executeTrigger(OnTrigger.TriggerType.BeforeDelete, o, true);
+        }
     }
 
     public void onDelete(DeleteEvent deleteEvent, Set set) throws HibernateException {
         Object o = deleteEvent.getObject();
-        TypeManager.executeTrigger(OnTrigger.TriggerType.BeforeDelete, o, true);
+        if (!com.hitorro.basedms.db.SupportEntities.is(o)) {
+            TypeManager.executeTrigger(OnTrigger.TriggerType.BeforeDelete, o, true);
+        }
     }
 }

@@ -38,6 +38,22 @@ public class HibernateUtil {
     private static SessionFactory s_session;
     private static Map<String, SessionFactory> s_map = new HashMap<String, SessionFactory>();
 
+    /** Hibernate's setting for the isolation level of the connections it opens. */
+    public static final String IsolationSetting = "hibernate.connection.isolation";
+
+    /**
+     * Run at READ COMMITTED unless the configuration names an isolation level. The DMS takes a row lock and then
+     * re-reads what others may have committed meanwhile (branch numbers, labels, the lock columns), and a session
+     * sees rows committed after it started; MySQL's default, REPEATABLE READ, keeps the transaction's first snapshot
+     * for those reads and holds locks on rows an UPDATE examined but did not change. PostgreSQL and H2 default to
+     * READ COMMITTED already.
+     */
+    public static void setReadCommittedByDefault(Configuration conf) {
+        if (conf.getProperties().get(IsolationSetting) == null) {
+            conf.setProperty(IsolationSetting, Integer.toString(java.sql.Connection.TRANSACTION_READ_COMMITTED));
+        }
+    }
+
     public static void setSessionFactory(String key, Configuration conf, boolean isDefault) {
         // Skip building if already set (e.g., by Spring Boot's DMSAutoConfiguration bridge)
         if (isDefault && s_session != null) {
@@ -49,6 +65,7 @@ public class HibernateUtil {
             return;
         }
         try {
+            setReadCommittedByDefault(conf);
             SessionFactory sf = conf.buildSessionFactory();
             s_map.put(key, sf);
             if (isDefault) {
