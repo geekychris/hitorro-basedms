@@ -316,7 +316,7 @@ public class BaseUtil {
         if (parts == null || parts.length == 0) {
             return null;
         }
-        return createIfMissing ? com.hitorro.basedms.folder.FolderService.mkdirs(session, path)
+        return createIfMissing ? com.hitorro.basedms.folder.FolderService.mkdirs(session, path, true)
                 : com.hitorro.basedms.folder.FolderService.resolvePath(session, path);
     }
 

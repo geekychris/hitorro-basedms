@@ -151,6 +151,15 @@ public final class FolderService {
 
     /** Creates the folders of a path that are missing and returns the last one. Existing ones are reused. */
     public static Folder mkdirs(DMSSession s, String path) {
+        return mkdirs(s, path, false);
+    }
+
+    /**
+     * {@link #mkdirs(DMSSession, String)}, optionally letting a non-administrator create the first segment as a cabinet.
+     * That is the 4.3.0 behaviour of {@code BaseUtil.getLeafFolder}, which import and post code relies on; the REST
+     * API and new code use the strict form.
+     */
+    public static Folder mkdirs(DMSSession s, String path, boolean anyoneMakesCabinets) {
         Folder current = null;
         String sofar = "";
         for (String name : segments(normalize(path))) {
@@ -160,7 +169,7 @@ public final class FolderService {
                 if (exists(s, sofar)) {
                     throw new AccessDeniedException("the folder " + sofar + " exists but is not visible to you");
                 }
-                found = createFolder(s, current, name);
+                found = createFolder(s, current, name, anyoneMakesCabinets);
             }
             current = found;
         }
@@ -169,9 +178,13 @@ public final class FolderService {
 
     /** A new folder in a parent (null: a cabinet, administrators only). */
     public static Folder createFolder(DMSSession s, Folder parent, String name) {
+        return createFolder(s, parent, name, false);
+    }
+
+    private static Folder createFolder(DMSSession s, Folder parent, String name, boolean anyoneMakesCabinets) {
         checkName(name);
         if (parent == null) {
-            if (s.isSecurityOn() && !s.getPrincipal().isAdmin()) {
+            if (!anyoneMakesCabinets && s.isSecurityOn() && !s.getPrincipal().isAdmin()) {
                 throw new AccessDeniedException("only administrators create cabinets");
             }
         } else {
@@ -179,7 +192,7 @@ public final class FolderService {
         }
         String path = childPath(parent == null ? null : parent.getPath(), name);
         if (exists(s, path)) {
-            throw new IllegalArgumentException("a folder called " + name + " exists already in " + (parent == null ? "/" : parent.getPath()));
+            throw new IllegalArgumentException("the name " + name + " is not available in " + (parent == null ? "/" : parent.getPath()));
         }
         Folder f = new Folder();
         f.initIdentityIfMissing();
@@ -377,10 +390,10 @@ public final class FolderService {
         String oldPath = folder.getPath();
         boolean sameKey = hash(newPath).equals(folder.getPathHash());
         if (!sameKey && exists(s, newPath)) {
-            throw new IllegalArgumentException("a folder called " + newName + " exists already in " + (newParent == null ? "/" : newParent.getPath()));
+            throw new IllegalArgumentException("the name " + newName + " is not available in " + (newParent == null ? "/" : newParent.getPath()));
         }
         // the subtree first, so a failure leaves the folder row itself unchanged too
-        Long total = s.createUnsecuredQuery("select count(f) from Folder f where f.path like :p", Long.class)
+        Long total = s.createUnsecuredQuery("select count(f) from Folder f where f.path like :p escape '!'", Long.class)
                 .setParameter("p", escapeLike(oldPath) + "/%").uniqueResult();
         if (total != null && total > MaxSubtreeForUsers && s.isSecurityOn() && !s.getPrincipal().isSystem()) {
             throw new IllegalArgumentException("that folder has " + total + " subfolders, ask an administrator to do it");
@@ -451,6 +464,6 @@ public final class FolderService {
     }
 
     private static String escapeLike(String s) {
-        return s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+        return s.replace("!", "!!").replace("%", "!%").replace("_", "!_");
     }
 }

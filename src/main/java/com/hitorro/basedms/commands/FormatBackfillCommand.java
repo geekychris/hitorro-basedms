@@ -41,11 +41,21 @@ import tools.jackson.databind.JsonNode;
 public class FormatBackfillCommand extends Command {
     public boolean execute(String rawValue, JsonNode args, Response response, CommandSession session, RestOperations operation) throws Exception {
         int[] n = backfill();
-        this.writeSuccess(response, "Format backfill: %s contents got a format, %s have a MIME type without one", n[0], n[1]);
+        this.writeSuccess(response, "Format backfill: %s contents got a format, %s content types have no format", n[0], n[1]);
         return true;
     }
 
-    /** @return {contents updated, contents left without a format} */
+    /** The MIME type a content type literal stands for: the part after the soft guid prefix, else via the cache. */
+    static String mimeOf(String literal) {
+        int i = literal.indexOf(":s:");
+        if (i >= 0) {
+            return literal.substring(i + 3);
+        }
+        com.hitorro.base.objects.ContentType ct = com.hitorro.basedms.cache.ContentTypeCache.getCache().getContentTypeByGuid(literal);
+        return ct == null ? null : ct.getMimeType();
+    }
+
+    /** @return {contents updated, content types left without a format} */
     public static int[] backfill() {
         DMSSession s = ((DMSSessionFactory) DMSSessionFactory.getFactory()).getSystemSession();
         try {
@@ -53,26 +63,36 @@ public class FormatBackfillCommand extends Command {
             s.commit();
             int[] n = {0, 0};
             s.doJdbcWork(c -> {
-                try (var types = c.prepareStatement("select ct.guid, ct.mimeType from ContentType ct");
+                // contentTypeLiteral holds the soft guid of the content type ("03:s:application/pdf"), so the MIME type is
+                // read from it, not from a join with the ContentType table
+                try (var literals = c.prepareStatement("select distinct contentTypeLiteral from Content where format_id is null and contentTypeLiteral is not null");
                      var formats = c.prepareStatement("select min(f.id) from format f where lower(f.mimeType) = ?");
                      var upd = c.prepareStatement("update Content set format_id = ? where contentTypeLiteral = ? and format_id is null")) {
-                    try (var rs = types.executeQuery()) {
+                    java.util.List<String> todo = new java.util.ArrayList<>();
+                    try (var rs = literals.executeQuery()) {
                         while (rs.next()) {
-                            formats.setString(1, rs.getString(2).toLowerCase(java.util.Locale.ROOT));
-                            Long fid = null;
+                            todo.add(rs.getString(1));
+                        }
+                    }
+                    for (String literal : todo) {
+                        String mime = mimeOf(literal);
+                        Long fid = null;
+                        if (mime != null) {
+                            formats.setString(1, mime.toLowerCase(java.util.Locale.ROOT));
                             try (var fr = formats.executeQuery()) {
                                 if (fr.next()) {
                                     long v = fr.getLong(1);
                                     fid = fr.wasNull() ? null : v;
                                 }
                             }
-                            if (fid == null) {
-                                continue;
-                            }
-                            upd.setLong(1, fid);
-                            upd.setString(2, rs.getString(1));
-                            n[0] += upd.executeUpdate();
                         }
+                        if (fid == null) {
+                            n[1]++;
+                            continue;
+                        }
+                        upd.setLong(1, fid);
+                        upd.setString(2, literal);
+                        n[0] += upd.executeUpdate();
                     }
                 } catch (java.sql.SQLException e) {
                     throw new IllegalStateException("format backfill failed: " + e.getMessage(), e);

@@ -73,7 +73,8 @@ public abstract class RenditionTestBase extends AclTestBase {
     private Supplier<List<ConvertionEdge>> oldEdges;
     private Function<String, TransformMethod> oldMethods;
     private RenditionService.Queue oldQueue;
-    private RenditionService.Io oldIo;
+    /** The io of the library as it was before the recording one was installed. */
+    protected RenditionService.Io oldIo;
 
     protected List<ConvertionEdge> graph() {
         return List.of(FormatSeederTest.edge(DOCX, "application/pdf", "fake-lo"),

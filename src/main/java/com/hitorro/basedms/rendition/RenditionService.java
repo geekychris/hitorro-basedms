@@ -403,6 +403,43 @@ public final class RenditionService {
         }
     }
 
+    /**
+     * {@link #requestRendition} for the content a client knows by id (the original file, not a rendition). The principal
+     * needs what reading that content needs; an unknown content, one that cannot be read and one that is itself a
+     * rendition are all answered with {@link AccessDeniedException} or {@link IllegalArgumentException} the HTTP layer
+     * turns into 404 and 400.
+     */
+    public static Result requestRenditionOfContent(DMSSession user, long contentId, String formatName, String modifier) {
+        return requestRendition(user, ownerGuid(user, contentId), formatName, modifier);
+    }
+
+    /** {@link #openRendition} for the content a client knows by id; null when the rendition is not ready. */
+    public static Content openRenditionOfContent(DMSSession user, long contentId, String formatName, String modifier) {
+        return openRendition(user, ownerGuid(user, contentId), formatName, modifier);
+    }
+
+    /** The guid of the newest object that owns an original content the principal may read. */
+    private static String ownerGuid(DMSSession user, long contentId) {
+        Content c = (Content) user.getSingleObjectById(Content.class, contentId);
+        if (c == null || !user.canReadContent(c)) {
+            throw new AccessDeniedException("read access is required");
+        }
+        if (c.getParentRendition() != null) {
+            throw new IllegalArgumentException("renditions are asked of the original content, not of a rendition");
+        }
+        DMSSession s = ((DMSSessionFactory) DMSSessionFactory.getFactory()).getSystemSession();
+        try {
+            List<String> guids = s.createQuery("select vo.guid from VersionableObject vo join vo.contents c where c.id = :id order by vo.id desc",
+                    String.class).setParameter("id", contentId).setMaxResults(1).list();
+            if (guids.isEmpty()) {
+                throw new AccessDeniedException("read access is required");
+            }
+            return guids.get(0);
+        } finally {
+            DMSSessionFactory.getFactory().rollbackClose(s);
+        }
+    }
+
     private static Result resultOf(Content row) {
         String st = row.getRenditionStatus();
         int attempts = row.getRenditionAttempts();
