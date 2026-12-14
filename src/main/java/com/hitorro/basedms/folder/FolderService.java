@@ -402,8 +402,8 @@ public final class FolderService {
             throw new NameTakenException("the name " + newName + " is not available in " + (newParent == null ? "/" : newParent.getPath()));
         }
         // the subtree first, so a failure leaves the folder row itself unchanged too
-        Long total = s.createUnsecuredQuery("select count(f) from Folder f where f.path like :p escape '!'", Long.class)
-                .setParameter("p", escapeLike(oldPath) + "/%").uniqueResult();
+        Long total = s.createUnsecuredQuery("select count(f) from Folder f where f.path like :p escape :esc", Long.class)
+                .setParameter("p", escapeLike(oldPath) + "/%").setParameter("esc", '!').uniqueResult();
         if (total != null && total > MaxSubtreeForUsers && s.isSecurityOn() && !s.getPrincipal().isSystem()) {
             throw new IllegalArgumentException("that folder has " + total + " subfolders, ask an administrator to do it");
         }
