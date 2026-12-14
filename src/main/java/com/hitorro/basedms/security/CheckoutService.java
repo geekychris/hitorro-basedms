@@ -42,6 +42,9 @@ import java.util.Map;
 public final class CheckoutService {
     public enum Kind { MAJOR, MINOR, SAME }
 
+    private static final String TakeLock =
+            "update VersionableObject v set v.lockOwner = :o, v.lockDate = :d, v.lockMachine = :m where v.id = :id and v.lockOwner is null";
+
     private CheckoutService() {
     }
 
@@ -60,8 +63,7 @@ public final class CheckoutService {
         }
         String me = lockName(session);
         Date now = new Date();
-        int n = session.createUnsecuredQuery("update VersionableObject v set v.lockOwner = :o, v.lockDate = :d, v.lockMachine = :m "
-                        + "where v.id = :id and v.lockOwner is null")
+        int n = session.createUnsecuredQuery(TakeLock)
                 .setParameter("o", me).setParameter("d", now).setParameter("m", machine).setParameter("id", version.getId())
                 .executeUpdate();
         if (n == 0) {

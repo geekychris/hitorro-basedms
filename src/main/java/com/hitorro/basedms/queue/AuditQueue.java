@@ -132,7 +132,7 @@ public final class AuditQueue {
             } catch (InterruptedException ie) {
                 return;
             } catch (RuntimeException e) {
-                com.hitorro.basedms.Log.dmssession.error("audit queue could not write %s event(s): %s", batch.size(), e.getMessage());
+                com.hitorro.util.core.Log.dmssession.error("audit queue could not write %s event(s): %s", batch.size(), e.getMessage());
             } finally {
                 batch.clear();
                 inFlight = 0;

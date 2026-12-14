@@ -30,11 +30,24 @@ class QueryPathGuardTest {
             "createUnsecuredQuery", Map.of(
                     "DMSSession.java", "defines it",
                     "VersionableObject.java", "unlinkFromVersionTree must see every version that points at the one being deleted",
-                    "ApiToken.java", "token lookups: by raw token (the credential itself) and, after an owner/admin check, by user or prefix"),
+                    "ApiToken.java", "token lookups: by raw token (the credential itself) and, after an owner/admin check, by user or prefix",
+                    "VersionTree.java", "version tree integrity: branch children and heads are read whatever the principal may see",
+                    "LabelService.java", "label rows are bookkeeping of a version the caller was already allowed to change",
+                    "AuditService.java", "the audit trail is listed after the BROWSE and view_audit checks of DMSSession.listAudit",
+                    "AclService.java", "ACL templates are looked up by name for inheritance; the ACL rows are not protected data",
+                    "Phase2Migration.java", "looks up the view_audit permission on a system session",
+                    "CheckoutService.java", "the lock is taken and released by conditional updates of the lock columns"),
+            "withoutAccessFilter", Map.of(
+                    "DMSSession.java", "defines it",
+                    "VersionTree.java", "branch children are read whatever the principal may see",
+                    "VersionableObject.java", "unlinkFromVersionTree must see every version of the tree",
+                    "AclService.java", "owner lookup for a new object"),
             "doJdbcWork", Map.of(
                     "DMSSession.java", "defines it (checks for a system session)",
                     "JDBCUtils.java", "opens a system session",
-                    "PasswordMigration.java", "schema/data migration on a system session"),
+                    "PasswordMigration.java", "schema/data migration on a system session",
+                    "Phase2Migration.java", "phase 2 data migration on a system session",
+                    "AclBackfillCommand.java", "operator command on a system session"),
             "createSQLQuery", Map.of(
                     "DMSSession.java", "defines it (checks for a system session)",
                     "DumpWorkflowTranscodeQueue.java", "operator debug command, lists guids on a system session"),
@@ -44,7 +57,10 @@ class QueryPathGuardTest {
                     "ApiTokenCommand.java", "command line token administration",
                     "DumpWorkflowTranscodeQueue.java", "operator debug command",
                     "JDBCUtils.java", "internal JDBC helper",
-                    "PasswordMigration.java", "schema/data migration"));
+                    "PasswordMigration.java", "schema/data migration",
+                    "AuditQueue.java", "writes queued read-content audit events",
+                    "Phase2Migration.java", "phase 2 data migration",
+                    "AclBackfillCommand.java", "operator command that gives objects without an ACL the default ACL"));
 
     /** deprecated since 4.2.0: the constraint is pasted into the query text */
     private static final List<Pattern> DEPRECATED = List.of(

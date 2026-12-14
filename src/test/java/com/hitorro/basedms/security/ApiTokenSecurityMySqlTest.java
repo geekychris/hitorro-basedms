@@ -16,6 +16,6 @@ class ApiTokenSecurityMySqlTest extends ApiTokenSecurityTest {
 
     @Override
     protected SessionFactory openDatabase() {
-        return TestSessionFactory.open(DB, SecurityTestSupport.ENTITIES);
+        return TestSessionFactory.open(DB, SecurityTestSupport.allEntities());
     }
 }

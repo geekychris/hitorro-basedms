@@ -134,6 +134,7 @@ public class   HibernateService {
         String validation = validatePersistedTypes();
         if (StringUtil.nullOrEmptyString(validation)) {
             migratePasswords();
+            migratePhase2();
         }
         return validation;
     }
@@ -148,6 +149,15 @@ public class   HibernateService {
             PasswordMigration.runAtStartup(PasswordMigration.eraseRequested());
         } catch (RuntimeException e) {
             com.hitorro.util.typesystem.Log.typemanager.error("Password migration did not run: %s", e.getMessage());
+        }
+    }
+
+    /** CURRENT labels, owners and ACLs for data written before 4.3.0 (see Phase2Migration). A failure must not stop the service. */
+    private void migratePhase2() {
+        try {
+            Phase2Migration.runAtStartup();
+        } catch (RuntimeException e) {
+            com.hitorro.util.typesystem.Log.typemanager.error("Phase 2 migration did not run: %s", e.getMessage());
         }
     }
 
