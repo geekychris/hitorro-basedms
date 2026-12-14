@@ -69,7 +69,7 @@ class ApiTokenSecurityTest extends DbMatrixTest {
     }
 
     private DMSSession system(boolean securityOn) {
-        DMSSession s = ((DMSSessionFactory) BaseSessionFactory.getFactory()).getSystemSession();
+        DMSSession s = com.hitorro.basedms.session.SystemSessions.open();
         opened.add(s);
         if (securityOn) {
             s.setSecurityModel(DMSRealmSecurityModel.me);

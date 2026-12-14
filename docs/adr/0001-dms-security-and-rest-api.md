@@ -65,9 +65,13 @@ every query including joins and subqueries and is the recommended follow-up, tog
 - Post-filtering happens after paging: a page can be shorter than requested. The root predicate keeps this to joins.
 - Result methods other than `list`, `stream` and the single-result family (for example `getResultCount`) are not
   filtered by the post-filter; the root predicate still applies to them.
-- `DMSSessionFactory.getSystemSession()` is public (the library has no module boundary) and gives full access.
-  `QueryPathGuardTest` keeps an allow-list of the files in `src/main/java` that may call it; adding a caller needs a
-  reviewed entry with the reason.
+- `DMSSessionFactory.getSystemSession()` gives full access. It is public only because the callers are spread over
+  several packages of this jar; it checks its caller (`StackWalker`) and throws `SecurityException` unless the calling
+  class comes from the same code source (jar/classes directory) as the factory, so application and downstream code
+  cannot obtain it. Code deliberately placed on the same classpath entry (or a shaded copy of the library) is not
+  stopped: this is a guard against misuse, not a sandbox. `QueryPathGuardTest` also keeps an allow-list of the files in
+  `src/main/java` that may call it; adding a caller needs a reviewed entry with the reason. Tests of this repository use
+  the package-private `systemSession()` through `SystemSessions`.
 - Callers that need raw SQL must switch to a system session (breaking change, hence 5.0.0).
 
 ## Consequences

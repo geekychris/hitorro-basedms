@@ -104,6 +104,13 @@ class QueryPathSecurityTest extends DbMatrixTest {
         opened.clear();
     }
 
+    @Test
+    void getSystemSessionRefusedFromOutsideTheCore() {
+        // this test class is loaded from target/test-classes, not from the factory's code source
+        assertThrows(SecurityException.class,
+                () -> ((DMSSessionFactory) BaseSessionFactory.getFactory()).getSystemSession());
+    }
+
     private DMSSession as(DMSPrincipal p) {
         DMSSession s = open();
         s.setSecurityModel(DMSRealmSecurityModel.me);
@@ -112,7 +119,7 @@ class QueryPathSecurityTest extends DbMatrixTest {
     }
 
     private DMSSession system() {
-        DMSSession s = ((DMSSessionFactory) BaseSessionFactory.getFactory()).getSystemSession();
+        DMSSession s = com.hitorro.basedms.session.SystemSessions.open();
         opened.add(s);
         return s;
     }
