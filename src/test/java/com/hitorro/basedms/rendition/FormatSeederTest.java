@@ -15,10 +15,10 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-class FormatSeederTest extends AclTestBase {
+public class FormatSeederTest extends AclTestBase {
     static final String DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
-    static ConvertionEdge edge(String from, String to, String method) {
+    public static ConvertionEdge edge(String from, String to, String method) {
         ConvertionEdge e = new ConvertionEdge();
         e.setSourceMimeType(from);
         e.setTargetMimeType(to);
