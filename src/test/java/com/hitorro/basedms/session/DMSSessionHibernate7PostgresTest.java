@@ -1,16 +1,13 @@
 package com.hitorro.basedms.session;
 
 import org.hibernate.SessionFactory;
-import org.testcontainers.containers.JdbcDatabaseContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
-/** DMSSessionHibernate7Test on PostgreSQL (postgres:17) in a container; skipped without Docker. */
-@Testcontainers(disabledWithoutDocker = true)
+/** DMSSessionHibernate7Test on PostgreSQL (postgres:17) (TEST_DATABASE_URL or a container); skipped with neither. */
 class DMSSessionHibernate7PostgresTest extends DMSSessionHibernate7Test {
 
-    @Container
-    static final JdbcDatabaseContainer<?> DB = TestDatabases.postgres();
+    @RegisterExtension
+    static final PostgresTestDatabase DB = TestDatabases.postgres();
 
     @Override
     protected SessionFactory openDatabase() {

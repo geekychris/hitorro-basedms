@@ -75,6 +75,12 @@ public final class TestSessionFactory {
         return cfg.buildSessionFactory();
     }
 
+    /** A new SessionFactory on a PostgreSQL test database (URL or container); the caller closes it. */
+    public static SessionFactory open(PostgresTestDatabase db, Class<?>... entities) {
+        return configuration(db.getJdbcUrl(), db.getUsername(), db.getPassword(),
+                entities.length == 0 ? ENTITIES : entities).buildSessionFactory();
+    }
+
     /**
      * Make sf HibernateUtil's default factory (what DMSSession opens sessions on) and return the
      * previous default. Test classes run one at a time, so a class may swap the default in

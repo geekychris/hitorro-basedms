@@ -4,15 +4,13 @@ import com.hitorro.base.objects.SecurityTestSupport;
 import com.hitorro.basedms.session.TestDatabases;
 import com.hitorro.basedms.session.TestSessionFactory;
 import org.hibernate.SessionFactory;
-import org.testcontainers.containers.JdbcDatabaseContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import com.hitorro.basedms.session.PostgresTestDatabase;
 
-/** SecurityEnforcementTest on PostgreSQL in a container; skipped without Docker. */
-@Testcontainers(disabledWithoutDocker = true)
+/** SecurityEnforcementTest on PostgreSQL (TEST_DATABASE_URL or a container); skipped with neither. */
 class SecurityEnforcementPostgresTest extends SecurityEnforcementTest {
-    @Container
-    static final JdbcDatabaseContainer<?> DB = TestDatabases.postgres();
+    @RegisterExtension
+    static final PostgresTestDatabase DB = TestDatabases.postgres();
 
     @Override
     protected SessionFactory openDatabase() {
