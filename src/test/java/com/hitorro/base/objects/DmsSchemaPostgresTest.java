@@ -4,16 +4,14 @@ import com.hitorro.basedms.session.TestDatabases;
 import com.hitorro.basedms.session.TestSessionFactory;
 import org.hibernate.SessionFactory;
 import org.hibernate.cfg.Configuration;
-import org.testcontainers.containers.JdbcDatabaseContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import com.hitorro.basedms.session.PostgresTestDatabase;
 
-/** DmsSchemaTest on PostgreSQL (postgres:17) in a container; skipped without Docker. */
-@Testcontainers(disabledWithoutDocker = true)
+/** DmsSchemaTest on PostgreSQL (postgres:17) (TEST_DATABASE_URL or a container); skipped with neither. */
 class DmsSchemaPostgresTest extends DmsSchemaTest {
 
-    @Container
-    static final JdbcDatabaseContainer<?> DB = TestDatabases.postgres();
+    @RegisterExtension
+    static final PostgresTestDatabase DB = TestDatabases.postgres();
 
     @Override
     protected SessionFactory openDatabase() {

@@ -1,20 +1,17 @@
 package com.hitorro.basedms.session;
 
-import org.testcontainers.containers.JdbcDatabaseContainer;
 
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.Statement;
 import java.util.Map;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
-/** Jackson2DbReadBackTest on Postgres (TestDatabases.postgres()) in a container; skipped without Docker. */
-@Testcontainers(disabledWithoutDocker = true)
+/** Jackson2DbReadBackTest on Postgres (TestDatabases.postgres()) (TEST_DATABASE_URL or a container); skipped with neither. */
 class Jackson2DbReadBackPostgresTest extends Jackson2DbReadBackTest {
 
-    @Container
-    static final JdbcDatabaseContainer<?> DB = TestDatabases.postgres();
+    @RegisterExtension
+    static final PostgresTestDatabase DB = TestDatabases.postgres();
 
     @Override
     protected String db() {

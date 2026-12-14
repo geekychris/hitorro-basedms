@@ -3,15 +3,13 @@ package com.hitorro.base.objects;
 import com.hitorro.basedms.session.TestDatabases;
 import com.hitorro.basedms.session.TestSessionFactory;
 import org.hibernate.SessionFactory;
-import org.testcontainers.containers.JdbcDatabaseContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import com.hitorro.basedms.session.PostgresTestDatabase;
 
-/** ReferenceQueryInjectionTest on PostgreSQL in a container; skipped without Docker. */
-@Testcontainers(disabledWithoutDocker = true)
+/** ReferenceQueryInjectionTest on PostgreSQL (TEST_DATABASE_URL or a container); skipped with neither. */
 class ReferenceQueryInjectionPostgresTest extends ReferenceQueryInjectionTest {
-    @Container
-    static final JdbcDatabaseContainer<?> DB = TestDatabases.postgres();
+    @RegisterExtension
+    static final PostgresTestDatabase DB = TestDatabases.postgres();
 
     @Override
     protected SessionFactory openDatabase() {

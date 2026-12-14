@@ -1,3 +1,6 @@
 stack: maven-library
 commands:
   verify: mvn -B -s settings.xml -Dmaven.repo.local=$PWD/.mvn-repo verify
+environment:
+  # A throwaway PostgreSQL 16 for verify; exports TEST_DATABASE_URL / DATABASE_URL_TEST.
+  capabilities: [postgres]

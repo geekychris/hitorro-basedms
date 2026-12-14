@@ -13,7 +13,13 @@ public final class TestDatabases {
     private TestDatabases() {
     }
 
-    public static JdbcDatabaseContainer<?> postgres() {
+    /** The PostgreSQL of a test class: TEST_DATABASE_URL when set, else a container. */
+    public static PostgresTestDatabase postgres() {
+        return new PostgresTestDatabase();
+    }
+
+    /** The PostgreSQL container, for PostgresTestDatabase's container mode. */
+    static JdbcDatabaseContainer<?> postgresContainer() {
         return new PostgreSQLContainer(POSTGRES_IMAGE);
     }
 
