@@ -56,6 +56,15 @@ import java.util.function.IntConsumer;
  * administrator.
  */
 public final class FolderService {
+    /** A sibling of that name exists (visible to the caller or not); the HTTP layer answers 409. */
+    public static class NameTakenException extends IllegalArgumentException {
+        private static final long serialVersionUID = 1L;
+
+        public NameTakenException(String message) {
+            super(message);
+        }
+    }
+
     /** Rows updated, or folders loaded, per statement and per memory chunk. */
     public static final int BatchSize = 1000;
     /** A rename or move of a bigger tree is refused unless a system session runs it. */
@@ -192,7 +201,7 @@ public final class FolderService {
         }
         String path = childPath(parent == null ? null : parent.getPath(), name);
         if (exists(s, path)) {
-            throw new IllegalArgumentException("the name " + name + " is not available in " + (parent == null ? "/" : parent.getPath()));
+            throw new NameTakenException("the name " + name + " is not available in " + (parent == null ? "/" : parent.getPath()));
         }
         Folder f = new Folder();
         f.initIdentityIfMissing();
@@ -390,7 +399,7 @@ public final class FolderService {
         String oldPath = folder.getPath();
         boolean sameKey = hash(newPath).equals(folder.getPathHash());
         if (!sameKey && exists(s, newPath)) {
-            throw new IllegalArgumentException("the name " + newName + " is not available in " + (newParent == null ? "/" : newParent.getPath()));
+            throw new NameTakenException("the name " + newName + " is not available in " + (newParent == null ? "/" : newParent.getPath()));
         }
         // the subtree first, so a failure leaves the folder row itself unchanged too
         Long total = s.createUnsecuredQuery("select count(f) from Folder f where f.path like :p escape '!'", Long.class)

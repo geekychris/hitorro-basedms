@@ -59,21 +59,26 @@ data, and renditions that follow policy.
    renditions) and the policy makes the new version's own; an old version keeps its renditions.
 10. **Reading a rendition** is judged by the READ check of its primary content (`DMSSession.canReadContent`).
 
-## REST contract (implemented in hitorro-spring-boot, not in this change)
+## REST contract (hitorro-spring-boot, branch of the same name)
 
-The Spring controllers live in hitorro-spring-boot, which pins basedms 4.2.0 and cannot build against this change until it
-is released; they are a follow-up. They are thin over the services here:
+The controllers live in hitorro-spring-boot (`FoldersController`, `FilingController`, `RenditionsController`). They are
+thin over the services here, and that branch pins basedms 4.4.0, so it builds only once 4.4.0 is released (or installed
+locally). Merge and release this repository first.
 
-| Request | Service |
-|---|---|
-| `GET /api/v1/folders?path=` | `FolderService.resolvePath` (404 when null) |
-| `GET /api/v1/folders/{guid}/children?page=&size=` | `FolderService.listChildren` |
-| `POST /api/v1/folders` `{parent, name}` or `{path}` | `createFolder` / `mkdirs` |
-| `POST /api/v1/objects/{guid}/move` `{from, to}` | `FolderService.move` |
-| `POST /api/v1/objects/{guid}/link`, `/unlink` `{folder}` | `link` / `unlink` |
-| `GET /api/v1/contents/{id}/renditions/{format}?modifier=` | `RenditionService.requestRendition`: READY 200 with `openRendition`, PENDING 202, FAILED 409 with the error |
+| Request | Service | Answers |
+|---|---|---|
+| `GET /api/v1/folders?path=` | `FolderService.resolvePath` | 200, 400 bad path, 404 none or not visible |
+| `GET /api/v1/folders/{guid}/children?page=&size=` | `FolderService.listChildren` | 200 (folders first, nothing below BROWSE), 404 |
+| `POST /api/v1/folders` `{path}` or `{parent, name}` | `mkdirs` / `createFolder` | 201, 400, 403 (cabinet needs an administrator), 404 parent, 409 name taken |
+| `POST /api/v1/objects/{guid}/move` `{from?, to}` | `FolderService.move` | 200 with the locations, 400 (cycle, not in `from`), 403, 404, 409 |
+| `POST /api/v1/objects/{guid}/link`, `/unlink` `{folder}` | `link` / `unlink` | 200, 400 (primary cannot be unlinked), 403, 404 |
+| `GET /api/v1/contents/{id}/renditions/{format}?modifier=` | `requestRenditionOfContent` / `openRenditionOfContent` | 200 bytes (Range works), 202 + `Retry-After` while queued, 422 when it cannot be made, 404 not readable or unknown, 400 unknown format |
 
-Mapping: `AccessDeniedException` 403, `IllegalArgumentException` 400 (a name clash 409).
+Mapping: `AccessDeniedException` is 403 on an object the caller can see and 404 where the caller cannot see it (renditions
+always 404, as for a content download); `FolderService.NameTakenException` is 409; other `IllegalArgumentException` 400.
+The error text of a converter stays on the rendition row (it can name paths) and is not put in the response.
+`POST /api/v1/objects` with a folder as `container` now creates the object with that folder as its primary location, and a
+folder in a folder through `FolderService`.
 
 ## Alternatives considered
 
@@ -96,4 +101,10 @@ Mapping: `AccessDeniedException` 403, `IllegalArgumentException` 400 (a name cla
   read serialization version 2 of `Folder` and `Content` (4.4.0 reads both).
 - Content added to an object in a later transaction than the one that created it is not rendered automatically (the
   policy runs at the commit that persists the object or version); ask for it on demand.
-- `hitorro-spring-boot` needs `Format`, `RenditionPolicy` and `FolderMigrationLog` in its entity lists when it upgrades.
+- `hitorro-spring-boot` needs `Format`, `RenditionPolicy` and `FolderMigrationLog` in its Hibernate entity list when it upgrades
+  (`com.hitorro.basedms.db.SupportEntities.ALL` lists them with the ACL and audit tables).
+- `BaseUtil.getLeafFolder(path, true, session)` keeps the 4.3.0 behaviour that any user may create the first segment of
+  the path (import and post code relies on it); `FolderService.mkdirs(session, path)` and the REST API require an
+  administrator for a cabinet.
+- A name clash is reported without saying whether the clashing folder is visible to the caller; the fact that the name is
+  taken is inherent to a unique name.

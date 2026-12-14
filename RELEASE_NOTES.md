@@ -19,15 +19,21 @@ New
 Changed
 - `BaseUtil.getLeafFolder` is a wrapper over `FolderService`. A new version no longer carries renditions forward.
 - `Folder` and `Content` serialization is version 2 (4.4.0 reads 1 and 2, 4.3.0 cannot read 2). `TransformJobParameters` is version 4.
+- `RenditionService.requestRenditionOfContent` / `openRenditionOfContent` (by content id), `FolderService.NameTakenException`.
 - `ContentTypeCache.register`; `DMSSession.afterCommit` and `addVersionListener`.
 
 Upgrade
 - New tables `format`, `rendition_policy`, `rendition_policy_descriptor`, `folder_migration_log`; new nullable columns
   on `Folder`, `Content` and `RenditionDescriptor`. `Folder.name` is widened by the migration.
 - Folders that were nested by linking keep their nesting; folders with no place go under a cabinet `Legacy`; see the log.
-- The REST endpoints (`/api/v1/folders`, `/objects/{guid}/move|link|unlink`, `/contents/{id}/renditions/{format}`) are a
-  follow-up in hitorro-spring-boot; the contract is in docs/adr/0003. That repository must add `Format`,
-  `RenditionPolicy` and `FolderMigrationLog` to its entity lists when it moves to 4.4.0.
+- The REST endpoints (`/api/v1/folders`, `/objects/{guid}/move|link|unlink`, `/contents/{id}/renditions/{format}`) are in
+  hitorro-spring-boot (branch `sdlc/hitorro-76-...`, pinned to 4.4.0: release this first). That repository adds
+  `SupportEntities.ALL` (ACL, audit, `Format`, `RenditionPolicy`, `FolderMigrationLog`) to its Hibernate entity list.
+  The contract is in docs/adr/0003.
+- Behaviour kept: `BaseUtil.getLeafFolder(path, true, session)` still lets any user create the first path segment, as in
+  4.3.0. `FolderService.mkdirs(session, path)` (and so the REST API) needs an administrator for a cabinet.
+- Fixed in this release: `FormatBackfillCommand` matched contents by `ContentType.guid`, but `contentTypeLiteral` holds
+  the soft guid (`03:s:application/pdf`); it now reads the MIME type from the literal.
 - Rollback to 4.3.0 leaves the new tables and columns unused.
 
 ## 4.3.0 (HITORRO-75, DMS phase 2)
