@@ -42,11 +42,15 @@ Every way to get rows out of a session goes through the session's `SecurityServi
    rejected, as is a `:name` with no value or a value that no `:name` uses. `getObjects(Class, String, ...)`,
    `getObject(Class, String, ...)` and `getSingleObject(Class, String, ...)` are deprecated (they still work and are
    still filtered); nothing in this repository calls them. `NoStringBuiltQueriesTest` scans the new methods too.
-5. **API tokens.** `ApiToken` has no realm, so the realm predicate does not apply to it, and the post-filter lets any
-   named principal through: without a further check any signed-in user could read every user's tokens. Lookups by raw
-   token or prefix are for system sessions (authentication looks a token up before it knows the caller), and
-   `forUser` is for the owner, an administrator or a system session. An anonymous principal still gets nothing from a
-   plain query on tokens.
+5. **API tokens.** `ApiToken` has no realm, so the realm predicate does not apply to it. Through a plain query
+   (`createQuery("from ApiToken")`) tokens are administrator-only: `RealmSecurityService.canRead` refuses them to
+   everyone else, so no signed-in user can list other users' tokens. The token API does its own checks and reads
+   unfiltered (it is on the `createUnsecuredQuery` allow-list):
+   - `findByRawToken` works on any session, including the anonymous one authentication runs on, so a valid token is
+     never hidden by realm filtering. The raw token is the credential and only its hash is compared, so the lookup
+     reveals nothing the caller does not already hold.
+   - `forUser` and `findByPrefix` are for the owner, an administrator or a system session; anyone else gets a
+     `SecurityException` (for `findByPrefix` also when the prefix is unknown, so ids cannot be probed).
 
 ### Why a scanner and not Hibernate's parser
 
@@ -60,8 +64,13 @@ every query including joins and subqueries and is the recommended follow-up, tog
 ### Known limits
 
 - The predicate is added to the root entity only. Entities reached by a join or a second root are covered by the result
-  post-filter, so a row is never returned, but an aggregate over a joined entity (`count`) or a subquery in a
-  `where` condition can still observe rows the principal cannot read.
+  post-filter, which judges entities only. So with a join or a second root a non-administrator may select only entity
+  aliases or expressions of the root alias (`select count(s) from VersionableObject s join s.containers c` is fine,
+  `select d.guid from Container k, Document d` throws `SecurityException`); without that rule such a scalar returned
+  every realm's values (found in the operator review). What remains observable: a `where` condition or subquery on a
+  joined or sub-selected entity (`exists (select 1 from Document d where d.realm = 'r1')`), and the row multiplicity
+  a join adds to an aggregate of the root. These are existence/count oracles, not data reads; a Hibernate `@Filter`
+  (below) closes them.
 - Post-filtering happens after paging: a page can be shorter than requested. The root predicate keeps this to joins.
 - Result methods other than `list`, `stream` and the single-result family (for example `getResultCount`) are not
   filtered by the post-filter; the root predicate still applies to them.
@@ -72,23 +81,27 @@ every query including joins and subqueries and is the recommended follow-up, tog
   stopped: this is a guard against misuse, not a sandbox. `QueryPathGuardTest` also keeps an allow-list of the files in
   `src/main/java` that may call it; adding a caller needs a reviewed entry with the reason. Tests of this repository use
   the package-private `systemSession()` through `SystemSessions`.
-- Callers that need raw SQL must switch to a system session (breaking change, hence 5.0.0).
+- Callers outside this jar cannot obtain a system session, so raw SQL (`doJdbcWork`, `createSQLQuery`) is no longer
+  available to them at all. No consumer in the hitorro-* repositories calls either (checked 2026-12-13).
 
 ## Consequences
 
-- Version 5.0.0: with security on, `createQuery` is filtered and some HQL throws; `doJdbcWork` and `createSQLQuery`
-  throw on non-system sessions in every mode; `ApiToken` lookups need a system session or the owner.
+- Version 4.2.0, not 5.0.0: no public method is removed or renamed and the API stays source-compatible. What changes
+  is behaviour that is stricter for security: with security on, `createQuery` is filtered and some HQL throws;
+  `doJdbcWork` and `createSQLQuery` throw on non-system sessions in every mode; token listing and lookup by id need
+  the owner, an administrator or a system session. No hitorro-* consumer calls `doJdbcWork`, `createSQLQuery` or
+  the deprecated string-constraint methods on `main`; hitorro-spring-boot only calls `createQuery`, which is unchanged
+  with security off.
 - `filtered(...)` and `bindSecurity(...)` are deprecated: `createQuery` does both.
-- Other consumers of `hitorro-basedms` (outside `hitorro-spring-boot`, which only calls `createQuery(String)`) must
-  be checked for `doJdbcWork`, `createSQLQuery` and `ApiToken` use before they upgrade.
 
-## Release notes (5.0.0)
+## Release notes (4.2.0)
 
-- **Breaking at runtime:** `doJdbcWork` and `createSQLQuery` throw `SecurityException` unless the session comes from
-  `DMSSessionFactory.getSystemSession()`, also when security is off. Switch such callers to a system session.
-- `createQuery(...)` is realm-filtered when security is on; non-admin set-operation or unanalysable HQL throws.
-  `createUnsecuredQuery` is internal-only. With security off nothing changes.
-- `ApiToken.findByRawToken` / `findByPrefix` need a system session; `ApiToken.forUser` needs the owner, an
-  administrator or a system session.
-- `getObjects(Class, String, ...)`, `getObject(Class, String, ...)`, `getSingleObject(Class, String, ...)`, `filtered`
-  and `bindSecurity` are deprecated: use `findAll` / `findOne` / `findFirst` with named parameters.
+- **Stricter at runtime:** `doJdbcWork` and `createSQLQuery` throw `SecurityException` unless the session is a
+  system session (internal to hitorro-basedms), also when security is off.
+- `createQuery(...)` is realm-filtered when security is on: rows the principal may not read are dropped, and
+  set-operation or unanalysable HQL from a non-administrator throws. `createUnsecuredQuery` is internal-only. With
+  security off nothing changes.
+- `ApiToken`: a plain query on tokens is administrator-only with security on. `findByRawToken` works on any session
+  (authentication); `forUser` and `findByPrefix` need the owner, an administrator or a system session.
+- Deprecated: `getObjects(Class, String, ...)`, `getObject(Class, String, ...)`, `getSingleObject(Class, String, ...)`,
+  `filtered` and `bindSecurity`. Use `findAll` / `findOne` / `findFirst` with named parameters.

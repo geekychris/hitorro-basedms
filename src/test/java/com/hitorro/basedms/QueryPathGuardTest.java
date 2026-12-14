@@ -29,7 +29,8 @@ class QueryPathGuardTest {
     private static final Map<String, Map<String, String>> CORE = Map.of(
             "createUnsecuredQuery", Map.of(
                     "DMSSession.java", "defines it",
-                    "VersionableObject.java", "unlinkFromVersionTree must see every version that points at the one being deleted"),
+                    "VersionableObject.java", "unlinkFromVersionTree must see every version that points at the one being deleted",
+                    "ApiToken.java", "token lookups: by raw token (the credential itself) and, after an owner/admin check, by user or prefix"),
             "doJdbcWork", Map.of(
                     "DMSSession.java", "defines it (checks for a system session)",
                     "JDBCUtils.java", "opens a system session",
@@ -45,7 +46,7 @@ class QueryPathGuardTest {
                     "JDBCUtils.java", "internal JDBC helper",
                     "PasswordMigration.java", "schema/data migration"));
 
-    /** deprecated since 5.0.0: the constraint is pasted into the query text */
+    /** deprecated since 4.2.0: the constraint is pasted into the query text */
     private static final List<Pattern> DEPRECATED = List.of(
             Pattern.compile("\\.(getObjects|getObject|getSingleObject)\\(\\s*[\\w.]+\\.class\\s*,"),
             Pattern.compile("\\.(getObjects|getSingleObject)\\(\\s*[A-Za-z_]\\w*\\s*,\\s*\""));

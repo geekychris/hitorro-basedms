@@ -25,7 +25,10 @@ import com.hitorro.base.objects.Content;
 import com.hitorro.base.objects.VersionableObject;
 import org.hibernate.query.Query;
 
+import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Today's realm semantics, in one place: an object is visible when it has no realm, when its realm is the principal's
@@ -34,6 +37,13 @@ import java.util.Objects;
  * judged by its owner.
  */
 public final class RealmSecurityService implements SecurityService {
+    /** A select item that is a bare alias: an entity, which the result post-filter judges. */
+    private static final java.util.regex.Pattern BareAlias = java.util.regex.Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
+    private static final java.util.regex.Pattern Word = java.util.regex.Pattern.compile("([A-Za-z_][A-Za-z0-9_]*)(\\s*[.(])?");
+    /** Words in a select expression that are not alias references. Anything else must be the root alias. */
+    private static final Set<String> SelectKeywords = Set.of("distinct", "as", "and", "or", "not", "null", "is", "case",
+            "when", "then", "else", "end", "true", "false", "in");
+
     public static final RealmSecurityService INSTANCE = new RealmSecurityService();
     static final String RealmParameter = "__secRealm";
 
@@ -53,6 +63,74 @@ public final class RealmSecurityService implements SecurityService {
         if (object instanceof Content) {
             // the caller must supply the owner; without it a content is admin-only
             return false;
+        }
+        if (object instanceof com.hitorro.base.objects.ApiToken) {
+            // tokens have no realm: through a plain query they are administrator-only (owners use ApiToken.forUser)
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * With a join or a second root, is every select item either a bare alias (an entity: post-filtered) or an
+     * expression that refers to the root alias only (the root carries the predicate)? Fails closed: quotes, comments,
+     * parameters and unknown words make it false.
+     */
+    static boolean selectIsSafeWithJoins(String selectClause, String rootAlias) {
+        String sel = selectClause.trim();
+        if (!sel.regionMatches(true, 0, "select", 0, 6) || (sel.length() > 6 && !Character.isWhitespace(sel.charAt(6)))) {
+            return false;
+        }
+        sel = sel.substring(6).trim();
+        if (sel.regionMatches(true, 0, "distinct", 0, 8) && sel.length() > 8 && Character.isWhitespace(sel.charAt(8))) {
+            sel = sel.substring(8).trim();
+        }
+        if (sel.isEmpty() || sel.matches("(?s).*(['\"`:?;\\\\]|--|/\\*|//).*")) {
+            return false;
+        }
+        int depth = 0, start = 0;
+        List<String> items = new java.util.ArrayList<>();
+        for (int i = 0; i < sel.length(); i++) {
+            char c = sel.charAt(i);
+            if (c == '(') depth++;
+            else if (c == ')') depth--;
+            else if (c == ',' && depth == 0) {
+                items.add(sel.substring(start, i).trim());
+                start = i + 1;
+            }
+        }
+        items.add(sel.substring(start).trim());
+        for (String item : items) {
+            if (BareAlias.matcher(item).matches()) {
+                continue;
+            }
+            java.util.regex.Matcher m = Word.matcher(item);
+            boolean afterAs = false;
+            while (m.find()) {
+                if (m.start() > 0 && (Character.isLetterOrDigit(item.charAt(m.start() - 1)) || item.charAt(m.start() - 1) == '_'
+                        || item.charAt(m.start() - 1) == '.')) {
+                    continue; // part of a path (s.name) or a number: judged by its first segment
+                }
+                String w = m.group(1);
+                String after = m.group(2) == null ? "" : m.group(2).trim();
+                if (afterAs) {
+                    afterAs = false;
+                    if (after.isEmpty()) {
+                        continue; // the result alias in "expr as name"
+                    }
+                }
+                if (w.equalsIgnoreCase("as")) {
+                    afterAs = true;
+                    continue;
+                }
+                if (after.equals("(")) {
+                    continue; // a function name
+                }
+                if (w.equals(rootAlias) || SelectKeywords.contains(w.toLowerCase(Locale.ROOT))) {
+                    continue;
+                }
+                return false;
+            }
         }
         return true;
     }
@@ -92,6 +170,12 @@ public final class RealmSecurityService implements SecurityService {
         if (a.unsupported()) {
             throw new SecurityException("query cannot be secured, it uses a set operation (union/intersect/except), a "
                     + "with clause, has no from clause or its from clause does not start with an entity: " + hql);
+        }
+        if (a.joins() && a.from() > 0 && !selectIsSafeWithJoins(hql.substring(0, a.from()), a.rootAlias())) {
+            // The predicate goes on the root only; other roots and joins are covered by the result post-filter, which
+            // can only judge entities. A scalar, path or aggregate of a joined entity would escape it.
+            throw new SecurityException("query cannot be secured: with a join or a second root, select entity aliases "
+                    + "or expressions of the root alias only: " + hql);
         }
         if (a.rootEntity() != null && !hasRealm.test(a.rootEntity())) {
             return hql;

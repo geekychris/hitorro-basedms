@@ -79,6 +79,9 @@ class QueryPathSecurityTest extends DbMatrixTest {
         s.commit();
         s = newSession();
         s.persist(ApiToken.create(owner, "t", null).token());
+        com.hitorro.base.objects.Store st = new com.hitorro.base.objects.Store();
+        st.setName("qp-" + UUID.randomUUID()); st.setStoreType("File"); st.setRootPath("file:/tmp/none"); st.setDocRoot("/docs");
+        s.saveOrUpdate(st);
         s.commit();
         setRealm(docA.getGuid(), "r1");
         setRealm(docB.getGuid(), "r2");
@@ -211,13 +214,43 @@ class QueryPathSecurityTest extends DbMatrixTest {
     }
 
     @Test
+    void scalarsThroughAJoinOrSecondRootAreRefused() {
+        // the post-filter judges entities only: a scalar, path or aggregate of a joined entity would escape it
+        DMSSession outsider = as(OUTSIDER), alice = as(ALICE), admin = as(ADMIN);
+        for (String q : new String[]{
+                "select d.guid from Container k, " + DOC + " d",
+                "select k.id, d.guid from Container k, " + DOC + " d",
+                "select count(d) from Container k, " + DOC + " d",
+                "select d.guid from com.hitorro.base.objects.Store st, " + DOC + " d",
+                "select c.id from " + DOC + " d join d.containers c",
+                "select /* x */ d from Container k, " + DOC + " d"}) {
+            assertThrows(SecurityException.class, () -> outsider.createQuery(q).list(), q);
+            assertThrows(SecurityException.class, () -> alice.createQuery(q).list(), q);
+            assertDoesNotThrow(() -> admin.createQuery(q).list(), q);
+        }
+        assertEquals(all(), new java.util.HashSet<>(admin.createQuery("select d.guid from Container k, " + DOC + " d").list()));
+        // an aggregate of the (filtered) root next to a join is allowed: it counts readable roots only
+        assertDoesNotThrow(() -> outsider.createQuery("select count(d) from " + DOC + " d join d.containers c").list());
+        // entity aliases stay allowed (and are post-filtered), as do scalars without a join
+        assertEquals(Set.of(docN.getGuid()), guids(outsider.createQuery("select distinct d from Container k, " + DOC + " d").list()));
+        assertEquals(Set.of(docN.getGuid()), new java.util.HashSet<>(outsider.createQuery("select d.guid from " + DOC + " d").list()));
+    }
+
+    @Test
     void nonVersionableRootIsNotRealmFiltered() {
-        // ApiToken has no realm column: no predicate is added (it would not compile) and a named principal sees rows
-        List<?> tokens = as(OUTSIDER).createQuery("from com.hitorro.base.objects.ApiToken").list();
-        assertFalse(tokens.isEmpty());
-        assertEquals(tokens.size(), as(ALICE).createQuery("from ApiToken", ApiToken.class).list().size());
+        // Store has no realm column: no predicate is added (it would not compile) and a named principal sees rows
+        String stores = "from com.hitorro.base.objects.Store";
+        List<?> all = as(ADMIN).createQuery(stores).list();
+        assertFalse(all.isEmpty());
+        assertEquals(all.size(), as(OUTSIDER).createQuery(stores).list().size());
+        // ApiToken has no realm either, but plain queries on tokens are administrator-only
+        String tokens = "from com.hitorro.base.objects.ApiToken";
+        assertFalse(as(ADMIN).createQuery(tokens).list().isEmpty());
+        assertTrue(as(OUTSIDER).createQuery(tokens).list().isEmpty());
+        assertTrue(as(ALICE).createQuery("from ApiToken", ApiToken.class).list().isEmpty());
         // anonymous is denied everything, tokens included
-        assertTrue(as(DMSPrincipal.ANONYMOUS).createQuery("from com.hitorro.base.objects.ApiToken").list().isEmpty());
+        assertTrue(as(DMSPrincipal.ANONYMOUS).createQuery(tokens).list().isEmpty());
+        assertTrue(as(DMSPrincipal.ANONYMOUS).createQuery(stores).list().isEmpty());
     }
 
     @Test

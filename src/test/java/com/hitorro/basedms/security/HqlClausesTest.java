@@ -123,6 +123,26 @@ class HqlClausesTest {
     }
 
     @Test
+    void joinsSelectOnlyEntityAliases() {
+        assertTrue(filter("select d from Document d join d.x y").contains("realm"));
+        assertTrue(filter("select distinct d, y from Document d, Other y").contains("realm"));
+        assertTrue(filter("from Document d join d.x y").contains("realm"));
+        assertTrue(filter("select d.title from Document d where d.x = 1").contains("realm"));
+        // expressions of the root alias only are fine with a join: the root carries the predicate
+        assertTrue(filter("select count(d) from Document d join d.x y where y.z = 1").contains("realm"));
+        assertTrue(filter("select d.id, max(d.size) as biggest, type(d) from Document d, Other y").contains("realm"));
+        for (String q : new String[]{"select y.title from Document d join d.x y", "select d, y.id from Document d, Other y",
+                "select count(y) from Document d, Other y", "select d -- c\n from Document d, Other y",
+                "select new Foo(y) from Document d, Other y", "select d.id as y, y.id from Document d, Other y",
+                "select count(d) + y.n from Document d, Other y", "select d.x = :p from Document d, Other y",
+                "select 'a' || y.n from Document d, Other y"}) {
+            assertThrows(SecurityException.class, () -> filter(q), q);
+            assertThrows(SecurityException.class, () -> SVC.applyReadFilter(q, null, ALICE, e -> false), q);
+            assertSame(q, SVC.applyReadFilter(q, null, ADMIN));
+        }
+    }
+
+    @Test
     void entityWithoutARealmIsLeftAlone() {
         String q = "from ApiToken t where t.prefix = :a";
         assertSame(q, SVC.applyReadFilter(q, null, ALICE, e -> !e.equals("ApiToken")));

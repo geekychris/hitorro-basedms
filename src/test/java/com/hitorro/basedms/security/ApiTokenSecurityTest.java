@@ -20,7 +20,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Token lookups: system sessions look a token up; a user lists only their own tokens. */
+/** Token lookups: authentication finds a token on any session; a user lists and looks up only their own tokens. */
 class ApiTokenSecurityTest extends DbMatrixTest {
     private User owner;
     private User other;
@@ -82,23 +82,46 @@ class ApiTokenSecurityTest extends DbMatrixTest {
     }
 
     @Test
-    void lookupsNeedASystemSession() {
-        String prefix = created.token().getPrefix();
-        for (DMSSession s : List.of(as(principalOf(owner, "r1")), as(principalOf(owner, null, "admin")),
-                as(DMSPrincipal.ANONYMOUS), TestSessionFactory.newSession(false))) {
+    void rawTokenLookupWorksOnEverySessionAndIsNeverHidden() {
+        // authentication runs before the caller is known: anonymous, realm-filtered and open sessions all find it
+        for (DMSSession s : List.of(as(DMSPrincipal.ANONYMOUS), as(principalOf(other, "r2")),
+                as(principalOf(owner, null, "admin")), TestSessionFactory.newSession(false), system(true), system(false))) {
             opened.add(s);
-            assertThrows(SecurityException.class, () -> ApiToken.findByRawToken(s, created.rawToken()));
-            assertThrows(SecurityException.class, () -> ApiToken.findByPrefix(s, prefix));
+            assertEquals(created.token().getId(), ApiToken.findByRawToken(s, created.rawToken()).getId());
+            assertNull(ApiToken.findByRawToken(s, "hdms_nosuch_token"));
+            assertNull(ApiToken.findByRawToken(s, ""));
+            assertNull(ApiToken.findByRawToken(s, null));
         }
-        // a forged principal is not a system session
-        assertThrows(SecurityException.class, () -> ApiToken.findByPrefix(
-                as(new DMSPrincipal("system", "system", Set.of("admin"), null)), prefix));
+    }
+
+    @Test
+    void prefixLookupForOwnerAdminAndSystemOnly() {
+        String prefix = created.token().getPrefix();
+        assertEquals(created.token().getId(), ApiToken.findByPrefix(as(principalOf(owner, "r1")), prefix).getId());
+        assertEquals(created.token().getId(), ApiToken.findByPrefix(as(principalOf(other, null, "admin")), prefix).getId());
         for (boolean on : new boolean[]{false, true}) {
-            DMSSession sys = system(on);
-            assertEquals(created.token().getId(), ApiToken.findByRawToken(sys, created.rawToken()).getId(), "security " + on);
-            assertEquals(created.token().getId(), ApiToken.findByPrefix(sys, prefix).getId(), "security " + on);
-            assertNull(ApiToken.findByRawToken(sys, "hdms_nosuch_token"));
+            assertEquals(created.token().getId(), ApiToken.findByPrefix(system(on), prefix).getId(), "security " + on);
+            assertNull(ApiToken.findByPrefix(system(on), "nosuch"));
         }
+        // another user, anonymous, no principal, a forged system principal; an unknown prefix cannot be probed either
+        assertThrows(SecurityException.class, () -> ApiToken.findByPrefix(as(principalOf(other, "r1")), prefix));
+        assertThrows(SecurityException.class, () -> ApiToken.findByPrefix(as(DMSPrincipal.ANONYMOUS), prefix));
+        assertThrows(SecurityException.class, () -> ApiToken.findByPrefix(TestSessionFactory.newSession(false), prefix));
+        assertThrows(SecurityException.class, () -> ApiToken.findByPrefix(
+                as(new DMSPrincipal("system", "system", Set.of(), null)), prefix));
+        assertThrows(SecurityException.class, () -> ApiToken.findByPrefix(as(principalOf(other, "r1")), "nosuch"));
+    }
+
+    @Test
+    void plainQueriesOnTokensAreAdministratorOnly() {
+        String hql = "from com.hitorro.base.objects.ApiToken";
+        // tokens have no realm: a signed-in non-admin, in any realm, sees none (not even their own) through createQuery
+        assertTrue(as(principalOf(owner, "r1")).createQuery(hql).list().isEmpty());
+        assertTrue(as(principalOf(other, null)).createQuery(hql, ApiToken.class).list().isEmpty());
+        assertTrue(as(principalOf(other, "r2")).findAll(ApiToken.class).isEmpty());
+        assertFalse(as(principalOf(other, null, "admin")).createQuery(hql).list().isEmpty());
+        // the owner lists their own through forUser
+        assertEquals(1, ApiToken.forUser(as(principalOf(owner, "r1")), owner.getId()).size());
     }
 
     @Test

@@ -745,7 +745,7 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
      * @deprecated the constraint is concatenated into the query text; use {@link #findAll(Class, String, Map)} with
      * named parameters, which also rejects literals in the constraint
      */
-    @Deprecated(since = "5.0.0")
+    @Deprecated(since = "4.2.0")
     public void getObjects(Class clazz, String query, List list, Object... paramValues) {
         getObjects(Fmt.S("from %s %s", clazz.getCanonicalName(), query), list, paramValues);
     }
@@ -758,7 +758,7 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
      * @param list  Resulting objects are placed in this listFiles.
      * @deprecated see {@link #findAll(Class, String, Map)}
      */
-    @Deprecated(since = "5.0.0")
+    @Deprecated(since = "4.2.0")
     public void getObjects(Class clazz, String query, List list) {
         getObjects(Fmt.S("from %s %s", clazz.getCanonicalName(), query), list, (Object) null);
     }
@@ -797,7 +797,7 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
      * @return the found object or null if none, or more than one, object is found
      * @deprecated see {@link #findOne(Class, String, Map)}
      */
-    @Deprecated(since = "5.0.0")
+    @Deprecated(since = "4.2.0")
     public Object getObject(Class clazz, String query, Object... paramValues) {
         return getObjectElipses(Fmt.S("from %s %s", clazz.getCanonicalName(), query), paramValues);
     }
@@ -1005,7 +1005,7 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
      * @return deserialized object matching criteria
      * @deprecated see {@link #findFirst(Class, String, Map)}
      */
-    @Deprecated(since = "5.0.0")
+    @Deprecated(since = "4.2.0")
     public Object getSingleObject(Class cls, String constraint) {
         return getSingleObject(cls, constraint, (Object[]) null);
     }
@@ -1016,7 +1016,7 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
      *
      * @deprecated see {@link #findFirst(Class, String, Map)}
      */
-    @Deprecated(since = "5.0.0")
+    @Deprecated(since = "4.2.0")
     public Object getSingleObject(Class cls, String constraint, Object... paramValues) {
         ensureSession();
         Iterator i = getIteratorFromQueryArgs(Fmt.S("from %s %s", cls.getCanonicalName(), constraint), paramValues);
@@ -1124,7 +1124,7 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
      *
      * @deprecated {@link #createQuery(String)} is secured by itself
      */
-    @Deprecated(since = "5.0.0")
+    @Deprecated(since = "4.2.0")
     public String filtered(String hql, String rootAlias) {
         if (!securityOn()) {
             return hql;
@@ -1137,7 +1137,7 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
      *
      * @deprecated {@link #createQuery(String)} binds them itself
      */
-    @Deprecated(since = "5.0.0")
+    @Deprecated(since = "4.2.0")
     public void bindSecurity(Query q) {
         if (securityOn()) {
             getSecurityService().bind(q, principal);
