@@ -25,6 +25,10 @@ Changed / deprecated
 - `CheckoutService.checkinWith(session, version, ContentWriter, kind, keepLock)` stores new content on the version a check-in makes.
 - Fixed: a new version (major, minor, branch) of a Document used to be a plain `VersionableObject` without its title; it is now a copy of the same class.
 - `createBranchVersion(DMSSession, boolean)` and `visitVersionTree(DMSSession, visitor)` are the session-explicit forms.
+- Sessions run at READ COMMITTED unless the Hibernate configuration sets `hibernate.connection.isolation`
+  (`HibernateUtil.setReadCommittedByDefault`). On MySQL, whose default is REPEATABLE READ, the re-reads after a row lock
+  (branch numbers, labels) saw a stale snapshot and a refused check-out kept the row locked. A SessionFactory handed
+  over by Spring (hitorro-spring-boot's bridge) keeps its own pool's setting: on MySQL, set READ COMMITTED there.
 
 Upgrade
 - New tables `acl`, `acl_entry`, `version_label`, `audit_event` and new columns on `versionable_object` (owner, acl, lock).
