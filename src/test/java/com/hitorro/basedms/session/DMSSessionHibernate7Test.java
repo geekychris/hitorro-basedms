@@ -214,7 +214,7 @@ class DMSSessionHibernate7Test {
     void doJdbcWorkOnAFreshSessionRuns() {
         // JDBCUtils.performSimpleJDBCUpdate calls doJdbcWork on a new session
         ProbeEntity e = createCommitted("jdbc", false);
-        DMSSession s = new DMSSession(false);
+        DMSSession s = TestSessionFactory.newSystemSession();
         s.doJdbcWork(connection -> {
             try (var st = connection.prepareStatement("update probe_entity set name = ? where system_id = ?")) {
                 st.setString(1, "jdbc-changed");

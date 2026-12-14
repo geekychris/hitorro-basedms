@@ -97,7 +97,7 @@ public class SubjectArea extends VersionableObject {
         if (name == null) {
             return null;
         }
-        return (SubjectArea) session.getObject(SubjectArea.class, "where name= :a", name);
+        return ((DMSSession) session).findOne(SubjectArea.class, "where name= :a", DMSSession.params("a", name));
     }
 
     /**

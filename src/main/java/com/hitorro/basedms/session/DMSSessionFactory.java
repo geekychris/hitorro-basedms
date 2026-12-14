@@ -93,6 +93,43 @@ public class DMSSessionFactory extends BaseSessionFactory<BaseSession> {
         return registerSession(new DMSSession());
     }
 
+    private static final StackWalker CALLER = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
+
+    /**
+     * A session that acts as {@link com.hitorro.basedms.security.DMSPrincipal#SYSTEM}: for internal work that needs
+     * raw JDBC / native SQL ({@link DMSSession#doJdbcWork}), schema maintenance and token lookups. Never hand one
+     * to request handling code. Close it like any other session.
+     *
+     * <p>Only code loaded from the same jar/classes directory as this factory may call it: a caller from another
+     * code source (an application or a downstream library) gets a {@link SecurityException}, so the system
+     * principal cannot be obtained with one line from outside the core.
+     */
+    public DMSSession getSystemSession() {
+        Class<?> caller = CALLER.getCallerClass();
+        if (!sameCodeSource(caller)) {
+            throw new SecurityException("getSystemSession() is internal to hitorro-basedms; called from " + caller.getName());
+        }
+        return systemSession();
+    }
+
+    /** Package-private: the check-free form, for tests of this package only. */
+    DMSSession systemSession() {
+        DMSSession s = new DMSSession();
+        s.markSystem();
+        return registerSession(s);
+    }
+
+    private static boolean sameCodeSource(Class<?> caller) {
+        try {
+            java.security.CodeSource mine = DMSSessionFactory.class.getProtectionDomain().getCodeSource();
+            java.security.CodeSource theirs = caller.getProtectionDomain().getCodeSource();
+            return mine != null && theirs != null && mine.getLocation() != null
+                    && mine.getLocation().toExternalForm().equals(theirs.getLocation().toExternalForm());
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
     public DMSSession getCachedDMSSession() {
         return registerSession(new DMSSession(true));
     }

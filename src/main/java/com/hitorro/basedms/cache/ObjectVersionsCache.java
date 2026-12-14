@@ -38,10 +38,10 @@ public class ObjectVersionsCache {
 
     @SuppressWarnings("unchecked")
     public void load() {
-        BaseSession session = BaseSessionFactory.getFactory().getSession();
+        com.hitorro.basedms.session.DMSSession session = (com.hitorro.basedms.session.DMSSession) BaseSessionFactory.getFactory().getSession();
         try {
             List<ObjectVersions> stores = new ArrayList<ObjectVersions>();
-            session.getObjects(ObjectVersions.class, "", stores);
+            stores.addAll(session.findAll(ObjectVersions.class));
             for (ObjectVersions store : stores) {
                 m_versions.put(store.getName().toLowerCase(), store);
             }

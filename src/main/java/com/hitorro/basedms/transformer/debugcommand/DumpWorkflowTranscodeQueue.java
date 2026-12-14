@@ -103,12 +103,19 @@ public class DumpWorkflowTranscodeQueue extends com.hitorro.util.commandandcontr
      * The table name must match the mapping (@Table "persistedserializedobject") exactly: MySQL on
      * Linux compares table names case-sensitively, so "PersistedSerializedObject" does not exist there.
      */
-    public static List<String> workflowQueueGuids(DMSSession session) {
+    public static List<String> workflowQueueGuids(DMSSession caller) {
+        // native SQL is for system sessions only; the guids are listed on one, and the caller's session (and its
+        // principal) still decides what it may open from them
         String sql = "SELECT guid FROM persistedserializedobject WHERE collectionId = :collectionId ORDER BY effectiveFrom DESC";
-        NativeQuery query = session.createSQLQuery(sql);
-        query.setParameter("collectionId", PersistedSerializedObject.CollectionID_UIJobQueue);
-        query.addScalar("guid", StandardBasicTypes.STRING);
-        return query.list();
+        DMSSession system = ((DMSSessionFactory) DMSSessionFactory.getFactory()).getSystemSession();
+        try {
+            NativeQuery query = system.createSQLQuery(sql);
+            query.setParameter("collectionId", PersistedSerializedObject.CollectionID_UIJobQueue);
+            query.addScalar("guid", StandardBasicTypes.STRING);
+            return query.list();
+        } finally {
+            DMSSessionFactory.getFactory().rollbackClose(system);
+        }
     }
 
     private Object[] getResponseRow(BaseSession session, String psoGuid) {

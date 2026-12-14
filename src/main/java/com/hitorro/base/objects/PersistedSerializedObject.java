@@ -108,8 +108,8 @@ public class PersistedSerializedObject<T extends com.hitorro.util.typesystem.HTS
 
     public static com.hitorro.util.typesystem.HTSerializable getPSO(DMSSession session, String setName, int collectionId)
             throws SQLException, IOException, ClassNotFoundException, StoreException {
-        Object obj = session.getObject(PersistedSerializedObject.class, "where collectionId= :a and name= :b",
-                collectionId, setName);
+        Object obj = session.findOne(PersistedSerializedObject.class, "where collectionId= :a and name= :b",
+                DMSSession.params("a", collectionId, "b", setName));
         PersistedSerializedObject wrapper = (PersistedSerializedObject) obj;
 
         return wrapper.getSerializableObject(session);
@@ -117,7 +117,7 @@ public class PersistedSerializedObject<T extends com.hitorro.util.typesystem.HTS
 
     public static List<PersistedSerializedObject> getObjectsByName(DMSSession session, String name) {
         List<PersistedSerializedObject> results = new ArrayList<PersistedSerializedObject>();
-        session.getObjects(PersistedSerializedObject.class, "where name= :a", results, name);
+        results.addAll(session.findAll(PersistedSerializedObject.class, "where name= :a", DMSSession.params("a", name)));
 
         return results;
     }

@@ -21,6 +21,7 @@
  */
 package com.hitorro.base.objects;
 
+import com.hitorro.basedms.session.DMSSession;
 import com.hitorro.base.typesystem.accessors.GuidAccessor;
 import com.hitorro.util.io.StoreException;
 import com.hitorro.util.typesystem.BaseSession;
@@ -84,7 +85,7 @@ public class Role extends VersionableObject {
      * @return the Role, which will be null if not found
      */
     public static Role getRoleForName(BaseSession session, String name) {
-        return (Role) session.getObject(Role.class, "where name = :a", name);
+        return ((DMSSession) session).findOne(Role.class, "where name = :a", DMSSession.params("a", name));
     }
 
     public void copy(VersionableObject orig) {

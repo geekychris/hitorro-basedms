@@ -44,16 +44,16 @@ public class StoreCache {
 
     @SuppressWarnings("unchecked")
     public void load() {
-        BaseSession session = BaseSessionFactory.getFactory().getSession();
+        com.hitorro.basedms.session.DMSSession session = (com.hitorro.basedms.session.DMSSession) BaseSessionFactory.getFactory().getSession();
         try {
             List<Store> tStores = new ArrayList<Store>();
-            session.getObjects(Store.class, "", tStores);
+            tStores.addAll(session.findAll(Store.class));
             for (Store store : tStores) {
                 stores.put(store.getName(), store);
                 storesByGuid.put(store.getSoftGuid(), store);
                 store.init();
             }
-            defaultStore = (Store) session.getSingleObject(Store.class, " where defaultStore=true");
+            defaultStore = session.findFirst(Store.class, "where defaultStore=true", java.util.Map.of());
         } finally {
             DMSSessionFactory.closeSession(session);
         }

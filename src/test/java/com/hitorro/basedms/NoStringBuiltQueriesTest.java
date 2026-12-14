@@ -11,6 +11,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -31,8 +32,7 @@ class NoStringBuiltQueriesTest {
     private static final Pattern QUERY_CALL = Pattern.compile(
             "\\b(createQuery|createSQLQuery|createNativeQuery|prepareStatement|executeQuery|executeUpdate|getObjects|getSingleObject|"
                     + "getObject|getObjectElipses|getIteratorFromQuery|getIteratorFromQueryArgs|getQuery|getQueryWithAppend|"
-                    + "createStatement)\\s*\\(");
-    private static final Pattern STRING_LITERAL = Pattern.compile("\"(\\\\.|[^\"\\\\])*\"");
+                    + "createStatement|findAll|findOne|findFirst|createUnsecuredQuery)\\s*\\(");
     private static final Pattern SQL_WORD = Pattern.compile("(?i)\\b(select|from|where|and|or|set|values|like|in)\\b");
     /** a literal with SQL in it that opens a quote for a value: {@code name='%s'} or {@code name='" + x + "'} */
     private static final Pattern QUOTED_PLACEHOLDER = Pattern.compile("'%[sd]'|'$");
@@ -42,6 +42,9 @@ class NoStringBuiltQueriesTest {
             // the entity class name is not input
             new String[]{"DMSSession.java", "Fmt.S(\"from %s %s\", clazz.getCanonicalName(), query)"},
             new String[]{"DMSSession.java", "Fmt.S(\"from %s %s\", cls.getCanonicalName(), constraint)"},
+            // findAll/findOne/findFirst: the entity class name is not input, and the constraint is validated to be
+            // constant text with named parameters (no literal, quote, comment or semicolon)
+            new String[]{"DMSSession.java", "Fmt.S(\"from %s %s\", clazz.getCanonicalName(), c)"},
             // the entity class name is not input; the constraint is a constant with bound parameters
             new String[]{"DumpContext.java", "Fmt.S(\"select guid from %s\", c.getCanonicalName())"},
             new String[]{"DumpContext.java", "Fmt.S(\"from %s\", c.getCanonicalName())"},
@@ -92,8 +95,34 @@ class NoStringBuiltQueriesTest {
         return src.substring(open + 1);
     }
 
+    /** start/end offsets of the string literals of Java source (a loop, not a regex: long literals overflow the regex stack) */
+    private static List<int[]> literals(String src) {
+        List<int[]> out = new ArrayList<>();
+        for (int i = 0; i < src.length(); i++) {
+            if (src.charAt(i) == '"') {
+                int j = i + 1;
+                while (j < src.length() && src.charAt(j) != '"') {
+                    j += src.charAt(j) == '\\' ? 2 : 1;
+                }
+                out.add(new int[]{i, Math.min(j + 1, src.length())});
+                i = j;
+            }
+        }
+        return out;
+    }
+
+    private static String withoutLiterals(String src) {
+        StringBuilder b = new StringBuilder();
+        int last = 0;
+        for (int[] l : literals(src)) {
+            b.append(src, last, l[0]).append("\"\"");
+            last = l[1];
+        }
+        return b.append(src.substring(Math.min(last, src.length()))).toString();
+    }
+
     private static boolean built(String args) {
-        String noLiterals = args.replaceAll("\"(\\\\.|[^\"\\\\])*\"", "\"\"");
+        String noLiterals = withoutLiterals(args);
         return args.contains("Fmt.S(") || args.contains("String.format(") || args.contains(".formatted(")
                 || noLiterals.matches("(?s).*[^+]\\+[^+=].*") && !noLiterals.matches("(?s)\\s*\"\"\\s*");
     }
@@ -113,14 +142,13 @@ class NoStringBuiltQueriesTest {
                         problems.add(p + ": " + m.group(1) + "(" + args.replaceAll("\\s+", " ").trim() + ")");
                     }
                 }
-                Matcher lit = STRING_LITERAL.matcher(code);
-                while (lit.find()) {
-                    String text = lit.group();
+                for (int[] lit : literals(code)) {
+                    String text = code.substring(lit[0], lit[1]);
                     String inner = text.substring(1, text.length() - 1);
                     if (!SQL_WORD.matcher(inner).find() || !QUOTED_PLACEHOLDER.matcher(inner).find()) {
                         continue;
                     }
-                    String before = code.substring(Math.max(0, lit.start() - 80), lit.start());
+                    String before = code.substring(Math.max(0, lit[0] - 80), lit[0]);
                     // log messages quote values for readability; MysqlUtil validates what it puts in its SQL text
                     if (before.contains("Log.") || before.contains("log.") || p.toString().endsWith("MysqlUtil.java")) {
                         continue;
@@ -138,6 +166,11 @@ class NoStringBuiltQueriesTest {
         assertTrue(built("\"where name='\" + name + \"'\""));
         assertTrue(built("String.format(\"from %s\", x)"));
         assertTrue(!built("\"where name = :a\""));
+        // the new query methods are scanned
+        assertTrue(QUERY_CALL.matcher("session.findAll(X.class, Fmt.S(\"where a='%s'\", v), m)").find());
+        assertTrue(QUERY_CALL.matcher("s.createUnsecuredQuery(q)").find());
+        assertTrue(built("\"where name = \" + name"));
+        assertEquals(1, literals("a(\"x\\\"y\") + b").size());
         assertTrue(QUOTED_PLACEHOLDER.matcher("where name='%s'").find());
         assertTrue(QUOTED_PLACEHOLDER.matcher("where name='").find());
         assertFalse(QUOTED_PLACEHOLDER.matcher("where name = :a").find());

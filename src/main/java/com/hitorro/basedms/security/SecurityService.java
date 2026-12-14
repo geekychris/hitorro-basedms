@@ -59,6 +59,21 @@ public interface SecurityService {
     String applyReadFilter(String hql, String rootAlias, DMSPrincipal principal);
 
     /**
+     * Entity-aware form used by {@code DMSSession.createQuery}: like {@link #applyReadFilter(String, String,
+     * DMSPrincipal)}, but a root entity for which {@code hasRealm} is false (an entity without a realm column, such
+     * as a token or a store) gets no predicate, because Hibernate would reject it. Such rows are still judged by
+     * {@link #canRead(DMSPrincipal, Object)} on the way out. An implementation must throw {@link SecurityException}
+     * for HQL it cannot rewrite safely (set operations, unbalanced text, an un-aliased root next to a join) rather
+     * than return it unfiltered.
+     *
+     * @param hasRealm tells whether an entity name from the from clause has a realm to filter on
+     */
+    default String applyReadFilter(String hql, String rootAlias, DMSPrincipal principal,
+                                   java.util.function.Predicate<String> hasRealm) {
+        return applyReadFilter(hql, rootAlias, principal);
+    }
+
+    /**
      * Set the parameters {@link #applyReadFilter} introduced.
      */
     void bind(Query<?> query, DMSPrincipal principal);

@@ -234,6 +234,9 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
      * With security enabled a session with no principal is anonymous and is denied.
      */
     public void setPrincipal(DMSPrincipal p) {
+        if (p != null && p.isSystem()) {
+            throw new IllegalArgumentException("the system principal is only available from DMSSessionFactory.getSystemSession()");
+        }
         this.principal = p == null ? DMSPrincipal.ANONYMOUS : p;
         this.realm = this.principal.realm();
         if (!this.principal.isAnonymous()) {
@@ -244,6 +247,30 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
 
     public DMSPrincipal getPrincipal() {
         return principal;
+    }
+
+    /**
+     * Make this a system session: it acts as {@link DMSPrincipal#SYSTEM}. Only {@link DMSSessionFactory} calls this.
+     */
+    void markSystem() {
+        this.principal = DMSPrincipal.SYSTEM;
+        this.realm = null;
+        this.userName = "system";
+        this.effectiveuserName = "system";
+    }
+
+    /**
+     * True for a session from {@link DMSSessionFactory#getSystemSession()}: internal work that may use raw SQL.
+     */
+    public boolean isSystemSession() {
+        return principal.isSystem();
+    }
+
+    private void requireSystem(String what) {
+        if (!isSystemSession()) {
+            throw new SecurityException(what + " is for system sessions only (DMSSessionFactory.getSystemSession()), "
+                    + "this session acts for " + (principal.isAnonymous() ? "an anonymous caller" : "'" + principal.subject() + "'"));
+        }
     }
 
     /**
@@ -518,15 +545,69 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
         saveOrUpdateAux(o);
     }
 
+    /**
+     * An HQL query that honours the session's security. With security off it is the plain Hibernate query. With it
+     * on, the principal's read predicate is added to the root entity (entities without a realm get none), its
+     * parameter is bound, and the returned query drops any row that holds an object the principal may not read, so
+     * {@code createQuery(...).list()} cannot return what the principal cannot read. HQL that cannot be rewritten
+     * safely (union, an un-aliased root next to a join, unbalanced text) is refused with a {@link SecurityException}.
+     * Internal code that must see everything uses {@link #createUnsecuredQuery(String)}.
+     */
     public Query createQuery(String query) {
+        ensureSession();
+        return secured(query, null);
+    }
+
+    /** A query with an explicit result type (Hibernate 7 requires one for a select-less query with joins). Secured like {@link #createQuery(String)}. */
+    public <T> Query<T> createQuery(String query, Class<T> resultType) {
+        ensureSession();
+        return secured(query, resultType);
+    }
+
+    /**
+     * The raw Hibernate query: no realm predicate, no result filtering. Internal use only, for code that has to see
+     * every row (schema checks, system maintenance). Calls outside the allow-list in {@code QueryPathGuardTest} fail
+     * the build.
+     */
+    public Query createUnsecuredQuery(String query) {
         ensureSession();
         return m_session.createQuery(query);
     }
 
-    /** A query with an explicit result type (Hibernate 7 requires one for a select-less query with joins). */
-    public <T> Query<T> createQuery(String query, Class<T> resultType) {
+    /** Typed form of {@link #createUnsecuredQuery(String)}. */
+    public <T> Query<T> createUnsecuredQuery(String query, Class<T> resultType) {
         ensureSession();
         return m_session.createQuery(query, resultType);
+    }
+
+    private <T> Query<T> secured(String hql, Class<T> type) {
+        if (!securityOn()) {
+            return type == null ? m_session.createQuery(hql) : m_session.createQuery(hql, type);
+        }
+        SecurityService svc = getSecurityService();
+        String filtered = svc.applyReadFilter(hql, null, principal, this::entityHasRealm);
+        Query<T> q = type == null ? m_session.createQuery(filtered) : m_session.createQuery(filtered, type);
+        svc.bind(q, principal);
+        if (principal.isAdmin() && !principal.isAnonymous()) {
+            return q;
+        }
+        return SecuredQuery.wrap(q, this::canRead);
+    }
+
+    /** Does the entity named in a from clause carry a realm (is it a VersionableObject)? Unknown names say yes. */
+    private boolean entityHasRealm(String name) {
+        Class<?> c = null;
+        try {
+            c = Class.forName(name, false, Thread.currentThread().getContextClassLoader());
+        } catch (ClassNotFoundException | LinkageError e) {
+            for (var et : m_session.getSessionFactory().getMetamodel().getEntities()) {
+                if (name.equals(et.getName())) {
+                    c = et.getJavaType();
+                    break;
+                }
+            }
+        }
+        return c == null || VersionableObject.class.isAssignableFrom(c);
     }
 
     public AbstractIterator getIteratorFromQuery(HibernateQueryResultObjectAdapter adapter, String query, Object... vals) {
@@ -549,14 +630,26 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
         return new HibernateQueryIteratorMapper(adapter, query);
     }
 
+    /**
+     * Raw JDBC. System sessions only ({@link DMSSessionFactory#getSystemSession()}): it bypasses every access check.
+     *
+     * @throws SecurityException for any other session, whatever its security model
+     */
     public void doJdbcWork(Function<Connection, Object> work) {
+        requireSystem("doJdbcWork");
         ensureSession();   // a fresh DMSSession has no Hibernate session yet (JDBCUtils uses one)
         m_session.doWork(connection -> {
             work.apply(connection);
         });
     }
 
+    /**
+     * Native SQL. System sessions only, for the same reason as {@link #doJdbcWork(Function)}.
+     *
+     * @throws SecurityException for any other session, whatever its security model
+     */
     public NativeQuery createSQLQuery(String query) {
+        requireSystem("createSQLQuery");
         ensureSession();
         return m_session.createNativeQuery(query);
     }
@@ -636,10 +729,7 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
                     q.setParameter(String.valueOf(c), obj);
                 }
             }
-            if (securityOn()) {
-                // a no-op unless the query came through filtered()
-                getSecurityService().bind(q, principal);
-            }
+            // createQuery already added and bound the principal's read filter
             return q;
         }
         return null;
@@ -649,10 +739,13 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
      * Fetch objects with an HQL query.
      *
      * @param clazz       The class to be queried
-     * @param query       a constraint (query without the classname).  May have JDBC-style ? parameters.
+     * @param query       a constraint (query without the classname).  May have :a, :b ... parameters.
      * @param list        Resulting objects are placed in this listFiles.
      * @param paramValues values, in order, to be placed in parameters
+     * @deprecated the constraint is concatenated into the query text; use {@link #findAll(Class, String, Map)} with
+     * named parameters, which also rejects literals in the constraint
      */
+    @Deprecated(since = "4.2.0")
     public void getObjects(Class clazz, String query, List list, Object... paramValues) {
         getObjects(Fmt.S("from %s %s", clazz.getCanonicalName(), query), list, paramValues);
     }
@@ -663,7 +756,9 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
      * @param clazz The class to be queried
      * @param query a constraint (query without the classname).  No parameters allowed.
      * @param list  Resulting objects are placed in this listFiles.
+     * @deprecated see {@link #findAll(Class, String, Map)}
      */
+    @Deprecated(since = "4.2.0")
     public void getObjects(Class clazz, String query, List list) {
         getObjects(Fmt.S("from %s %s", clazz.getCanonicalName(), query), list, (Object) null);
     }
@@ -700,7 +795,9 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
      * @param query       a constraint (query without the classname).  May have JDBC-style ? parameters.
      * @param paramValues values, in order, to be placed in parameters
      * @return the found object or null if none, or more than one, object is found
+     * @deprecated see {@link #findOne(Class, String, Map)}
      */
+    @Deprecated(since = "4.2.0")
     public Object getObject(Class clazz, String query, Object... paramValues) {
         return getObjectElipses(Fmt.S("from %s %s", clazz.getCanonicalName(), query), paramValues);
     }
@@ -772,7 +869,7 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
         ensureSession();
 
         com.hitorro.util.typesystem.HTSerializable pts = (com.hitorro.util.typesystem.HTSerializable) getObject(
-                filtered(SOByIdentityHash, "pst"), true, true, linkHash);
+                SOByIdentityHash, true, true, linkHash);
         if (ensureNotProxy) {
             if (pts != null) {
                 return getNonProxyObject(pts);
@@ -784,7 +881,7 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
     public String getObjectGuidFromHash(long linkHash, boolean ensureNotProxy) {
         ensureSession();
 
-        return (String) getObject(filtered(SOByIdentityHashGuid, "pst"), true, true, linkHash);
+        return (String) getObject(SOByIdentityHashGuid, true, true, linkHash);
     }
 
     /**
@@ -906,7 +1003,9 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
      * @param cls        class to query
      * @param constraint extension to the from cls
      * @return deserialized object matching criteria
+     * @deprecated see {@link #findFirst(Class, String, Map)}
      */
+    @Deprecated(since = "4.2.0")
     public Object getSingleObject(Class cls, String constraint) {
         return getSingleObject(cls, constraint, (Object[]) null);
     }
@@ -914,7 +1013,10 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
     /**
      * Like {@link #getSingleObject(Class, String)} with bound parameters (:a, :b, ... in order). The constraint must
      * be a constant: values go in the parameters, never into the text.
+     *
+     * @deprecated see {@link #findFirst(Class, String, Map)}
      */
+    @Deprecated(since = "4.2.0")
     public Object getSingleObject(Class cls, String constraint, Object... paramValues) {
         ensureSession();
         Iterator i = getIteratorFromQueryArgs(Fmt.S("from %s %s", cls.getCanonicalName(), constraint), paramValues);
@@ -929,12 +1031,100 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
         return readable(m_session.get(cls, ser));
     }
 
+    private static final java.util.regex.Pattern NamedParameter = java.util.regex.Pattern.compile(":([A-Za-z_][A-Za-z0-9_]*)");
+    private static final java.util.regex.Pattern ForbiddenInConstraint = java.util.regex.Pattern.compile("['\"`;\\\\]|--|/\\*|//");
+
+    /**
+     * Named parameters from name/value pairs: {@code params("a", x, "b", y)}. Unlike {@code Map.of} a value may be null.
+     */
+    public static Map<String, Object> params(Object... nameValuePairs) {
+        if (nameValuePairs.length % 2 != 0) {
+            throw new IllegalArgumentException("name/value pairs expected");
+        }
+        Map<String, Object> m = new LinkedHashMap<>();
+        for (int i = 0; i < nameValuePairs.length; i += 2) {
+            m.put((String) nameValuePairs[i], nameValuePairs[i + 1]);
+        }
+        return m;
+    }
+
+    /** The parameters the older API bound by position: values[0] is :a, values[1] is :b and so on. */
+    public static Map<String, Object> positional(Object... values) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        if (values != null && !(values.length == 1 && values[0] == null)) {
+            for (int i = 0; i < values.length; i++) {
+                m.put(String.valueOf((char) ('a' + i)), values[i]);
+            }
+        }
+        return m;
+    }
+
+    /**
+     * Build "from Entity constraint" for {@link #findAll}: the constraint must be constant text (where/order by
+     * clauses with :name parameters). A literal, quote, semicolon, comment or backslash is refused, as is a :name with
+     * no value or a value with no :name, so values only ever reach the query as bound parameters.
+     */
+    private static String constrainedFrom(Class<?> clazz, String constraint, Map<String, ?> params) {
+        String c = constraint == null ? "" : constraint;
+        if (ForbiddenInConstraint.matcher(c).find()) {
+            throw new IllegalArgumentException("a constraint takes named parameters, not literals or comments: " + c);
+        }
+        Set<String> used = new HashSet<>();
+        java.util.regex.Matcher m = NamedParameter.matcher(c);
+        while (m.find()) {
+            used.add(m.group(1));
+        }
+        Set<String> given = params == null ? Set.of() : params.keySet();
+        if (!given.containsAll(used)) {
+            throw new IllegalArgumentException("no value for parameter(s) " + used.stream().filter(u -> !given.contains(u)).toList() + " in: " + c);
+        }
+        if (!used.containsAll(given)) {
+            throw new IllegalArgumentException("parameter(s) not used by the constraint: " + given.stream().filter(u -> !used.contains(u)).toList() + " in: " + c);
+        }
+        return Fmt.S("from %s %s", clazz.getCanonicalName(), c);
+    }
+
+    /**
+     * The objects of a class matching a constraint with named parameters, as the session's principal may read them.
+     *
+     * @param constraint the text after the class name, for example {@code "where name = :n order by id"}; may be empty
+     * @param params     values for each :name in the constraint
+     */
+    public <T> List<T> findAll(Class<T> clazz, String constraint, Map<String, ?> params) {
+        ensureSession();
+        Query<T> q = createQuery(constrainedFrom(clazz, constraint, params), clazz);
+        if (params != null) {
+            params.forEach(q::setParameter);
+        }
+        return q.list();
+    }
+
+    /** All the objects of a class the principal may read. */
+    public <T> List<T> findAll(Class<T> clazz) {
+        return findAll(clazz, "", Map.of());
+    }
+
+    /** The one object matching the constraint, or null if there is none or more than one. */
+    public <T> T findOne(Class<T> clazz, String constraint, Map<String, ?> params) {
+        List<T> l = findAll(clazz, constraint, params);
+        return l.size() == 1 ? l.get(0) : null;
+    }
+
+    /** The first object matching the constraint, or null if there is none. */
+    public <T> T findFirst(Class<T> clazz, String constraint, Map<String, ?> params) {
+        List<T> l = findAll(clazz, constraint, params);
+        return l.isEmpty() ? null : l.get(0);
+    }
+
     /**
      * Add the principal's visibility condition to an HQL query when security is on (see
      * {@link SecurityService#applyReadFilter}); the query is returned as is when it is off. Create the Query from the
      * result with {@link #getQuery(String, Object...)} or {@link #createQuery(String)} followed by
      * {@link #bindSecurity(Query)}.
+     *
+     * @deprecated {@link #createQuery(String)} is secured by itself
      */
+    @Deprecated(since = "4.2.0")
     public String filtered(String hql, String rootAlias) {
         if (!securityOn()) {
             return hql;
@@ -944,7 +1134,10 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
 
     /**
      * Set the parameters a {@link #filtered(String, String)} query needs. No-op when security is off.
+     *
+     * @deprecated {@link #createQuery(String)} binds them itself
      */
+    @Deprecated(since = "4.2.0")
     public void bindSecurity(Query q) {
         if (securityOn()) {
             getSecurityService().bind(q, principal);

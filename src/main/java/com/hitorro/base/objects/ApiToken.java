@@ -63,6 +63,9 @@ import java.util.List;
 public class ApiToken extends VersionBaseType {
     public static final int SerializationVersion = 1;
     public static final String TokenPrefix = "hdms_";
+    private static final String ByHash = "from com.hitorro.base.objects.ApiToken where tokenHash = :a";
+    private static final String ByUser = "from com.hitorro.base.objects.ApiToken where userId = :a order by createdAt";
+    private static final String ByPrefix = "from com.hitorro.base.objects.ApiToken where prefix = :a";
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final String IdAlphabet = "abcdefghijkmnpqrstuvwxyz23456789";
 
@@ -142,19 +145,67 @@ public class ApiToken extends VersionBaseType {
 
     /**
      * The stored token for a raw token, whether or not it is still valid; null if unknown. Bound parameter.
+     *
+     * <p>Any session may call this: knowing the raw token is the credential, and only the hash of the presented
+     * token is compared, so the lookup cannot reveal anyone else's token. Authentication runs before the caller is
+     * known (an anonymous or realm-filtered session would see no tokens at all), so the lookup is not realm-filtered.
+     * Check {@link #isActive(Date)} and the owning user before trusting the result.
      */
     public static ApiToken findByRawToken(DMSSession session, String rawToken) {
-        return (ApiToken) session.getSingleObject(ApiToken.class, "where tokenHash = :a", hash(rawToken));
+        if (rawToken == null || rawToken.isEmpty()) {
+            return null;
+        }
+        return first(session.createUnsecuredQuery(ByHash, ApiToken.class)
+                .setParameter("a", hash(rawToken)).list());
     }
 
+    /**
+     * The tokens of a user, oldest first. Allowed for system sessions, administrators and the user themselves (the
+     * principal's user name is the user with this id); anyone else gets a {@link SecurityException}. Tokens carry no
+     * realm and a plain query on them is administrator-only, so this is the way a user lists their own.
+     */
     public static List<ApiToken> forUser(DMSSession session, long userId) {
-        List<ApiToken> list = new java.util.ArrayList<>();
-        session.getObjects(ApiToken.class, "where userId = :a order by createdAt", list, userId);
-        return list;
+        if (!mayManage(session, userId)) {
+            throw new SecurityException("only the owner, an administrator or a system session may list a user's tokens");
+        }
+        return new java.util.ArrayList<>(session.createUnsecuredQuery(
+                        ByUser, ApiToken.class)
+                .setParameter("a", userId).list());
     }
 
+    /**
+     * The token with this id (prefix), or null. Allowed for system sessions, administrators and the token's owner;
+     * anyone else gets a {@link SecurityException} (also when the prefix is unknown, so it cannot be probed).
+     */
     public static ApiToken findByPrefix(DMSSession session, String prefix) {
-        return (ApiToken) session.getSingleObject(ApiToken.class, "where prefix = :a", prefix);
+        ApiToken t = first(session.createUnsecuredQuery(ByPrefix, ApiToken.class)
+                .setParameter("a", prefix).list());
+        if (!(isSystemOrAdmin(session) || (t != null && mayManage(session, t.getUserId())))) {
+            throw new SecurityException("only the owner, an administrator or a system session may look a token up by its id");
+        }
+        return t;
+    }
+
+    private static boolean isSystemOrAdmin(DMSSession session) {
+        com.hitorro.basedms.security.DMSPrincipal p = session == null ? null : session.getPrincipal();
+        return p != null && (p.isSystem() || (!p.isAnonymous() && p.isAdmin()));
+    }
+
+    /** System, an administrator, or the principal is the user with this id. */
+    private static boolean mayManage(DMSSession session, long userId) {
+        if (isSystemOrAdmin(session)) {
+            return true;
+        }
+        com.hitorro.basedms.security.DMSPrincipal p = session == null ? null : session.getPrincipal();
+        if (p == null || p.isAnonymous() || p.userName() == null) {
+            return false;
+        }
+        User me = User.getUserForName(session, p.userName());
+        return me != null && me.getId() != null && me.getId() == userId;
+    }
+
+    private static ApiToken first(List<ApiToken> l) {
+        return l.isEmpty() ? null : l.get(0);
     }
 
     public boolean isActive(Date now) {

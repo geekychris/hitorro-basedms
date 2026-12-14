@@ -117,7 +117,7 @@ public class User extends VersionableObject {
      * @return the user, which will be null if not found
      */
     public static User getUserForName(BaseSession session, String userName) {
-        return (User) session.getObject(User.class, "where name= :a", userName);
+        return ((DMSSession) session).findOne(User.class, "where name= :a", DMSSession.params("a", userName));
     }
 
     public void copy(VersionableObject orig) {

@@ -92,6 +92,13 @@ public final class TestSessionFactory {
         }
     }
 
+    /** A system session (the only kind that may use doJdbcWork) on the default factory. */
+    public static DMSSession newSystemSession() {
+        DMSSession s = newSession(false);
+        s.markSystem();
+        return s;
+    }
+
     /** A DMSSession on the default factory (the constructor is package-private). */
     public static DMSSession newSession(boolean cache) {
         if (HibernateUtil.getSessionFactory() == null) {

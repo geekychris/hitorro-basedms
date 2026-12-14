@@ -62,7 +62,8 @@ public class ApiTokenCommand extends Command {
 
     public boolean execute(String rawValue, JsonNode args, Response response, CommandSession session, RestOperations operation) throws Exception {
         String op = Operation.apply(args);
-        DMSSession sess = ((DMSSessionFactory) DMSSessionFactory.getFactory()).getSession();
+        // an operator command: token lookups are for system sessions
+        DMSSession sess = ((DMSSessionFactory) DMSSessionFactory.getFactory()).getSystemSession();
         try {
             if ("revoke".equalsIgnoreCase(op)) {
                 ApiToken t = ApiToken.findByPrefix(sess, Prefix.apply(args));

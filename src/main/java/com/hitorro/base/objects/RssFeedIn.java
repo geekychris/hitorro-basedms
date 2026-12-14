@@ -119,7 +119,7 @@ public class RssFeedIn extends VersionableObject {
         if (name == null || name.length() < 1) {
             return null;
         }
-        return (RssFeedIn) session.getObject(RssFeedIn.class, "where name= :a", name);
+        return ((DMSSession) session).findOne(RssFeedIn.class, "where name= :a", DMSSession.params("a", name));
     }
 
     /**
@@ -130,7 +130,7 @@ public class RssFeedIn extends VersionableObject {
      * @return the RssFeedIn, which will be null if not found
      */
     public static RssFeedIn getRssFeedInForUri(BaseSession session, String uri) {
-        return (RssFeedIn) session.getObject(RssFeedIn.class, "where uri= :a", uri);
+        return ((DMSSession) session).findOne(RssFeedIn.class, "where uri= :a", DMSSession.params("a", uri));
     }
 
     /**
@@ -152,10 +152,9 @@ public class RssFeedIn extends VersionableObject {
      * @return a listFiles (never null) of the active feed objects
      */
     public static List<RssFeedIn> getFeeds(BaseSession session, String query, Object... paramValues) {
-        List<RssFeedIn> feeds = new ArrayList<RssFeedIn>();
-        session.getObjects(RssFeedIn.class, query, feeds, paramValues);
-
-        return feeds;
+        // the constraint must be constant text with :a, :b ... for the values (see DMSSession.findAll)
+        return new ArrayList<RssFeedIn>(((DMSSession) session).findAll(RssFeedIn.class, query,
+                DMSSession.positional(paramValues)));
     }
 
     /**
