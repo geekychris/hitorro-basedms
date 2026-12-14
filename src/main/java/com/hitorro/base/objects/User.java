@@ -92,6 +92,7 @@ public class User extends VersionableObject {
     private String _emailAddress;
     
     @ManyToMany(fetch = FetchType.LAZY)
+    // no collection filter: the target is a versionable object, which the entity-level dmsAccess filter covers in every join
     @JoinTable(
         name = "user_role",
         joinColumns = @JoinColumn(name = "user_id"),
@@ -182,6 +183,7 @@ public class User extends VersionableObject {
      * @deprecated plaintext passwords are not readable
      */
     @Deprecated
+    @com.fasterxml.jackson.annotation.JsonIgnore
     public String getPassword() {
         return null;
     }
@@ -440,20 +442,43 @@ public class User extends VersionableObject {
         return SerializationVersion;
     }
 
+    /**
+     * The stored hash. Credentials never leave the DMS: no query, REST view or JSON form carries this. Only the
+     * authentication code (see {@link #authenticate}) and the commands listed in {@code QueryPathGuardTest} call it.
+     */
+    @com.fasterxml.jackson.annotation.JsonIgnore
     public String getPasswordHash() {
         return passwordHash;
     }
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
     public void setPasswordHash(String passwordHash) {
         this.passwordHash = passwordHash;
     }
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
     public String getActivationToken() {
         return activationToken;
     }
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
     public void setActivationToken(String activationToken) {
         this.activationToken = activationToken;
+    }
+
+    /**
+     * Authenticate a user by name and password. Needs a system session: it is the only place besides the commands that
+     * reads the credential, so no caller needs {@link #getPasswordHash()}.
+     *
+     * @return the user, or null if the name or password is wrong
+     * @throws SecurityException if the session is not a system session
+     */
+    public static User authenticate(DMSSession system, String name, String raw) {
+        if (system == null || !system.isSystemSession()) {
+            throw new SecurityException("authenticate is for system sessions only");
+        }
+        User u = getUserForName(system, name);
+        return u != null && u.checkPassword(raw) ? u : null;
     }
 
     /**

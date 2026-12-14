@@ -105,6 +105,9 @@ public class   HibernateService {
                 hasContentType = true;
             }
         }
+        for (Class<?> support : SupportEntities.ALL) {
+            cfg.addAnnotatedClass(support);
+        }
         System.out.println("DEBUG: All entity types registered. Proceeding to build SessionFactory...");
         System.out.println("DEBUG: ContentType was " + (hasContentType ? "FOUND" : "NOT FOUND") + " in persisted types list!");
 

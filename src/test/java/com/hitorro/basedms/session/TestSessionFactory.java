@@ -28,6 +28,9 @@ public final class TestSessionFactory {
     static final String KEY = "hibernate7-test";
     static final Class<?>[] ENTITIES = {
             ProbeEntity.class, VersionableObject.class, Container.class, Content.class,
+            com.hitorro.base.objects.User.class, com.hitorro.base.objects.Role.class, com.hitorro.base.objects.Permission.class,
+            com.hitorro.base.objects.Acl.class, com.hitorro.base.objects.AclEntry.class,
+            com.hitorro.base.objects.VersionLabel.class, com.hitorro.base.objects.AuditEvent.class,
     };
 
     private TestSessionFactory() {

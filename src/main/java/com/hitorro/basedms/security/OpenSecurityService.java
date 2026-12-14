@@ -21,9 +21,10 @@
  */
 package com.hitorro.basedms.security;
 
+import com.hitorro.base.objects.AclLevel;
 import com.hitorro.base.objects.Content;
+import com.hitorro.base.objects.ExtendedPermit;
 import com.hitorro.base.objects.VersionableObject;
-import org.hibernate.query.Query;
 
 /**
  * Allows everything. Used when a session's security model is disabled, so apps that never turn security on behave as
@@ -51,10 +52,13 @@ public final class OpenSecurityService implements SecurityService {
         return true;
     }
 
-    public String applyReadFilter(String hql, String rootAlias, DMSPrincipal principal) {
-        return hql;
+    @Override
+    public AclLevel effectiveLevel(DMSPrincipal principal, Object object) {
+        return AclLevel.DELETE;
     }
 
-    public void bind(Query<?> query, DMSPrincipal principal) {
+    @Override
+    public boolean hasPermit(DMSPrincipal principal, Object object, ExtendedPermit permit) {
+        return true;
     }
 }

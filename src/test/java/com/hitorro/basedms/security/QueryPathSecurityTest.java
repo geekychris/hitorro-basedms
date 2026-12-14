@@ -214,24 +214,18 @@ class QueryPathSecurityTest extends DbMatrixTest {
     }
 
     @Test
-    void scalarsThroughAJoinOrSecondRootAreRefused() {
-        // the post-filter judges entities only: a scalar, path or aggregate of a joined entity would escape it
-        DMSSession outsider = as(OUTSIDER), alice = as(ALICE), admin = as(ADMIN);
+    void scalarsThroughAJoinOrSecondRootSeeOnlyWhatIsVisible() {
+        // 4.2.0 refused these because it rewrote the HQL text; the Hibernate filter applies to every reference of the
+        // entity (second roots, joins, subqueries), so they are allowed and hidden rows do not exist for the caller
+        DMSSession outsider = as(OUTSIDER), admin = as(ADMIN);
         for (String q : new String[]{
                 "select d.guid from Container k, " + DOC + " d",
-                "select k.id, d.guid from Container k, " + DOC + " d",
-                "select count(d) from Container k, " + DOC + " d",
                 "select d.guid from com.hitorro.base.objects.Store st, " + DOC + " d",
-                "select c.id from " + DOC + " d join d.containers c",
-                "select /* x */ d from Container k, " + DOC + " d"}) {
-            assertThrows(SecurityException.class, () -> outsider.createQuery(q).list(), q);
-            assertThrows(SecurityException.class, () -> alice.createQuery(q).list(), q);
-            assertDoesNotThrow(() -> admin.createQuery(q).list(), q);
+                "select /* x */ d.guid from Container k, " + DOC + " d"}) {
+            assertEquals(Set.of(docN.getGuid()), new java.util.HashSet<>(outsider.createQuery(q).list()), q);
+            assertEquals(all(), new java.util.HashSet<>(admin.createQuery(q).list()), q);
         }
-        assertEquals(all(), new java.util.HashSet<>(admin.createQuery("select d.guid from Container k, " + DOC + " d").list()));
-        // an aggregate of the (filtered) root next to a join is allowed: it counts readable roots only
         assertDoesNotThrow(() -> outsider.createQuery("select count(d) from " + DOC + " d join d.containers c").list());
-        // entity aliases stay allowed (and are post-filtered), as do scalars without a join
         assertEquals(Set.of(docN.getGuid()), guids(outsider.createQuery("select distinct d from Container k, " + DOC + " d").list()));
         assertEquals(Set.of(docN.getGuid()), new java.util.HashSet<>(outsider.createQuery("select d.guid from " + DOC + " d").list()));
     }
@@ -254,14 +248,13 @@ class QueryPathSecurityTest extends DbMatrixTest {
     }
 
     @Test
-    void unanalysableHqlFailsClosed() {
+    void setOperationsAndUnalisedRootsAreFilteredNotRefused() {
+        // 4.2.0 refused HQL it could not rewrite; nothing is rewritten now, the filter reaches every select of a union
         String union = "select d.guid from " + DOC + " d where d.guid = :a union select e.guid from " + DOC + " e";
-        assertThrows(SecurityException.class, () -> as(OUTSIDER).createQuery(union));
-        assertThrows(SecurityException.class, () -> as(OUTSIDER).createQuery(union));
-        assertThrows(SecurityException.class, () -> as(OUTSIDER).createQuery("from " + DOC + " join contents c"));
-        assertThrows(SecurityException.class, () -> as(OUTSIDER).createQuery("from " + DOC + " d where d.id = 1) or (1 = 1"));
-        assertThrows(SecurityException.class, () -> as(OUTSIDER).createQuery("from " + DOC + " d /* unterminated"));
-        // not for an administrator, nor with security off
+        assertEquals(Set.of(docN.getGuid()), new java.util.HashSet<>(as(OUTSIDER).createQuery("select d.guid from " + DOC + " d where d.guid = :a or d.guid = :b union select e.guid from " + DOC + " e where e.guid = :b")
+                .setParameter("a", docA.getGuid()).setParameter("b", docN.getGuid()).list()));
+        assertTrue(as(OUTSIDER).createQuery(union).setParameter("a", docA.getGuid()).list().stream().noneMatch(g -> docA.getGuid().equals(g)));
+        assertEquals(Set.of(docN.getGuid()), guids(as(OUTSIDER).createQuery("from " + DOC).list()));
         assertDoesNotThrow(() -> as(ADMIN).createQuery(union));
         assertDoesNotThrow(() -> open().createQuery(union));
         assertEquals(1, as(ADMIN).createQuery(

@@ -30,6 +30,6 @@ public class DMSRealmSecurityModel extends DMSSecurityModel {
     }
 
     public com.hitorro.basedms.security.SecurityService getSecurityService() {
-        return com.hitorro.basedms.security.RealmSecurityService.INSTANCE;
+        return com.hitorro.basedms.security.AclSecurityService.INSTANCE;
     }
 }

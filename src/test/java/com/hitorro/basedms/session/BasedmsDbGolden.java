@@ -40,6 +40,7 @@ public final class BasedmsDbGolden {
             ContentType.class, User.class, Role.class, Permission.class, Store.class, Extension.class,
             DomainInfo.class, NamedLongEntry.class, RssFeedIn.class, ScheduledJob.class,
             WorkFlowItem.class, WorkFlowItemEntry.class, OutstandingWorkflowItem.class,
+            Acl.class, AclEntry.class, VersionLabel.class, AuditEvent.class,
     };
 
     /** Columns whose value is the wall-clock time of the write (differ between any two runs). */
