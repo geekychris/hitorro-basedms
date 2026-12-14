@@ -55,7 +55,7 @@ class CollectionLeakInventoryTest extends AclTestBase {
         assertEquals(new TreeMap<>(PLAIN).keySet(), plain.keySet(), "collections of plain values: " + plain);
         // collections of entities: the target's filter applies; the list pins the set so a new one is noticed
         assertEquals(java.util.Set.of("Acl.entries", "Category.children", "ContentType.fileExtensions", "SubjectArea._personalities", "Container.contained", "Content.renditions", "Content.versionableObjects",
-                "Role.permissions", "User._roles", "VersionableObject.containers", "VersionableObject.contents"),
+                "RenditionPolicy.descriptors", "Role.permissions", "User._roles", "VersionableObject.containers", "VersionableObject.contents"),
                 entities.keySet(), "collections of entities: " + entities);
     }
 }

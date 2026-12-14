@@ -315,7 +315,6 @@ public final class RenditionService {
         p.provisionId();
         p.setRenditionContentId(row.getId());
         p.setJobGuid(vo.getGuid());
-        p.setTranformer(e.getTransformerName());
         p.setTransformerMethod(e.getTransformerMethod());
         List<String> args = new ArrayList<>();
         if (e.getMethodArgs() != null && !e.getMethodArgs().isBlank()) {

@@ -45,7 +45,9 @@ public final class BasedmsDbGolden {
     };
 
     /** Tables added in 4.3.0: ACLs, version labels, the audit trail. Not in the rows 3.1.2 wrote or reads. */
-    public static final Set<String> AddedIn430Tables = Set.of("acl", "acl_entry", "version_label", "audit_event");
+    public static final Set<String> AddedIn430Tables = Set.of("acl", "acl_entry", "version_label", "audit_event",
+            // added in 4.4.0: formats, rendition policies and the folder migration log
+            "format", "rendition_policy", "rendition_policy_descriptor", "folder_migration_log");
     /** Nullable columns added to versionable_object in 4.3.0. */
     public static final Set<String> AddedIn430VersionableObjectColumns = Set.of("owner_id", "acl_id", "lockowner", "lockdate", "lockmachine");
 

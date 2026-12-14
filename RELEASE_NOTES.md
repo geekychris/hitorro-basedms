@@ -1,5 +1,35 @@
 # Release notes
 
+## 4.4.0 (HITORRO-76, DMS phase 3)
+
+New
+- Folder tree: `Folder.parentFolder`, `path` (materialised, indexed), names up to 255 characters, unique per parent
+  (ignoring case). `FolderService`: `resolvePath`, `mkdirs`, `createFolder`, `move`, `link`, `unlink`, `listChildren`
+  (ACL-filtered, folders first, paged), `rename` (one transaction, descendants rewritten in chunks).
+- The primary folder of an object is its `owningContainer`; other `containers` are links. New versions keep both.
+  A new object takes the ACL of its folder, else of the nearest ancestor folder that has one.
+- Formats: entity `Format`, seeded from the MIME types of the transformer graph plus `png_thumb`; `Content.format`
+  and `Content.pageModifier`; `RenditionDescriptor.targetFormat`, `modifier`, `options`. `format.backfill` command.
+- Rendition policy: `RenditionPolicy`, `PolicyService` (default policy: PDF and a 256 px PNG of page 1 for office
+  documents), `RenditionPlanner` (shortest conversion chain), `RenditionService` (runs after the commit of a create or
+  check-in; status, error, source and retries with backoff 1, 2, 4, 8, 16 minutes on the transcoder queue;
+  `requestRendition` / `openRendition` for on-demand). Renditions are read with the READ check of their content.
+- `FolderMigration` (start-up, idempotent, `-Dhitorro.dms.migrate-phase3=false` turns it off), log in `folder_migration_log`.
+
+Changed
+- `BaseUtil.getLeafFolder` is a wrapper over `FolderService`. A new version no longer carries renditions forward.
+- `Folder` and `Content` serialization is version 2 (4.4.0 reads 1 and 2, 4.3.0 cannot read 2). `TransformJobParameters` is version 4.
+- `ContentTypeCache.register`; `DMSSession.afterCommit` and `addVersionListener`.
+
+Upgrade
+- New tables `format`, `rendition_policy`, `rendition_policy_descriptor`, `folder_migration_log`; new nullable columns
+  on `Folder`, `Content` and `RenditionDescriptor`. `Folder.name` is widened by the migration.
+- Folders that were nested by linking keep their nesting; folders with no place go under a cabinet `Legacy`; see the log.
+- The REST endpoints (`/api/v1/folders`, `/objects/{guid}/move|link|unlink`, `/contents/{id}/renditions/{format}`) are a
+  follow-up in hitorro-spring-boot; the contract is in docs/adr/0003. That repository must add `Format`,
+  `RenditionPolicy` and `FolderMigrationLog` to its entity lists when it moves to 4.4.0.
+- Rollback to 4.3.0 leaves the new tables and columns unused.
+
 ## 4.3.0 (HITORRO-75, DMS phase 2)
 
 New

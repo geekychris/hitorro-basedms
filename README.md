@@ -40,6 +40,16 @@ hitorro-basedms/
 └── README.md
 ```
 
+## Folders, formats and renditions (4.4.0)
+
+- `FolderService` (`com.hitorro.basedms.folder`) is the folder tree: paths, move, rename, links, listings. See
+  `docs/adr/0003-dms-folders-formats-rendition-policy.md` for the model, the migration and the REST contract.
+- `Format`, `FormatSeeder`, `FormatService` (`com.hitorro.basedms.rendition`): file formats as data.
+- `RenditionPolicy`, `PolicyService`, `RenditionPlanner`, `RenditionService`: renditions made by policy after a create
+  or a check-in, with status and retries; `RenditionService.requestRendition` / `openRendition` for on-demand.
+- Upgrade from 4.3.0: `FolderMigration` runs at start-up (`-Dhitorro.dms.migrate-phase3=false` turns it off);
+  its decisions are in the table `folder_migration_log`. Run `format.backfill` once to give existing contents a format.
+
 ## Storage backends
 
 The DMS resolves each `Content` to a physical bytes-source via its

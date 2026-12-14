@@ -55,17 +55,18 @@ class QueryPathGuardTest {
                     "DMSSession.java", "defines it (checks for a system session)",
                     "DumpWorkflowTranscodeQueue.java", "operator debug command, lists guids on a system session"),
             // a system session is full access: only these internal, non-request code paths may open one
-            "getSystemSession", Map.of(
-                    "DMSSessionFactory.java", "defines it",
-                    "ApiTokenCommand.java", "command line token administration",
-                    "DumpWorkflowTranscodeQueue.java", "operator debug command",
-                    "JDBCUtils.java", "internal JDBC helper",
-                    "PasswordMigration.java", "schema/data migration",
-                    "AuditQueue.java", "writes queued read-content audit events",
-                    "Phase2Migration.java", "phase 2 data migration",
-                    "FolderMigration.java", "phase 3 folder migration",
-                    "FormatBackfillCommand.java", "operator command that sets the format of contents",
-                    "AclBackfillCommand.java", "operator command that gives objects without an ACL the default ACL"));
+            "getSystemSession", Map.ofEntries(
+                    Map.entry("DMSSessionFactory.java", "defines it"),
+                    Map.entry("ApiTokenCommand.java", "command line token administration"),
+                    Map.entry("DumpWorkflowTranscodeQueue.java", "operator debug command"),
+                    Map.entry("JDBCUtils.java", "internal JDBC helper"),
+                    Map.entry("PasswordMigration.java", "schema/data migration"),
+                    Map.entry("AuditQueue.java", "writes queued read-content audit events"),
+                    Map.entry("RenditionService.java", "renditions are made and their status written by the system after a commit, and an on-demand request is queued as the system once the caller's READ was checked"),
+                    Map.entry("Phase2Migration.java", "phase 2 data migration"),
+                    Map.entry("FolderMigration.java", "phase 3 folder migration"),
+                    Map.entry("FormatBackfillCommand.java", "operator command that sets the format of contents"),
+                    Map.entry("AclBackfillCommand.java", "operator command that gives objects without an ACL the default ACL")));
 
     /** deprecated since 4.2.0: the constraint is pasted into the query text */
     private static final List<Pattern> DEPRECATED = List.of(
