@@ -500,7 +500,7 @@ public class VersionableObject extends GuidBaseType implements com.hitorro.util.
         if (branchVersion != null && !siblings.contains(branchVersion.getVersionLabel())) {
             siblings.add(branchVersion.getVersionLabel());   // not stored yet
         }
-        VersionableObject newObject = (VersionableObject) com.hitorro.util.typesystem.TypeManager.getTypeManager().getCopy(this);
+        VersionableObject newObject = copyForNewVersion();
         newObject.setParentVersion(this);
         newObject.setCanonicalGuid(this.getCanonicalGuid());
         newObject.setCanonical(this.getCanonical());
@@ -517,11 +517,31 @@ public class VersionableObject extends GuidBaseType implements com.hitorro.util.
         return takeCurrentOnPersist;
     }
 
+    /**
+     * A copy of this version for a new version. The type manager's copy hands back a plain VersionableObject for
+     * subclasses (a new version of a Document lost its type and title), so a subclass is copied with the
+     * class's own constructor and {@link #copy(VersionableObject)}.
+     */
+    private VersionableObject copyForNewVersion() {
+        Class<?> real = org.hibernate.Hibernate.getClass(this);
+        if (real == VersionableObject.class) {
+            return (VersionableObject) com.hitorro.util.typesystem.TypeManager.getTypeManager().getCopy(this);
+        }
+        // (copy() bumps the content reference counts, so the type manager's copy must not be made and thrown away)
+        try {
+            VersionableObject n = (VersionableObject) real.getDeclaredConstructor().newInstance();
+            n.copy(this);
+            return n;
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("cannot copy a " + real.getName() + " for a new version", e);
+        }
+    }
+
     protected VersionableObject createMajorMinorVersion() throws com.hitorro.basedms.SystemVersionException {
         if (nextVersion != null) {
             throw new com.hitorro.basedms.SystemVersionException("Not at head version");
         }
-        VersionableObject newObject = (VersionableObject) com.hitorro.util.typesystem.TypeManager.getTypeManager().getCopy(this);
+        VersionableObject newObject = copyForNewVersion();
         nextVersion = newObject;
         newObject.setParentVersion(this);
         newObject.setCanonicalGuid(this.getCanonicalGuid());

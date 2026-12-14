@@ -78,6 +78,26 @@ public final class CheckoutService {
      */
     public static VersionableObject checkin(DMSSession session, VersionableObject version, Content newContent, Kind kind,
                                             boolean keepLock) throws SystemVersionException {
+        return checkinWith(session, version, newContent == null ? null : target -> {
+            replaceContent(target, newContent);
+            return newContent;
+        }, kind, keepLock);
+    }
+
+    /** Stores new content on the version that results from a check-in. */
+    @FunctionalInterface
+    public interface ContentWriter {
+        /** Store the content on {@code target} (e.g. with {@code setContent}) and return the new Content row. */
+        Content write(VersionableObject target) throws java.io.IOException, com.hitorro.util.io.StoreException;
+    }
+
+    /**
+     * Like {@link #checkin(DMSSession, VersionableObject, Content, Kind, boolean)}, but the content is written onto the
+     * version the check-in produces (so the version that was checked out is not touched). A file of the same name is
+     * replaced, other files stay. Returns null content handling errors as {@link IllegalStateException}.
+     */
+    public static VersionableObject checkinWith(DMSSession session, VersionableObject version, ContentWriter writer, Kind kind,
+                                            boolean keepLock) throws SystemVersionException {
         requireLockOwner(session, version);
         String me = lockName(session);
         Date lockDate = new Date();
@@ -89,11 +109,11 @@ public final class CheckoutService {
         VersionableObject result;
         try (var quiet = session.quietAudit()) {
             if (kind == Kind.SAME) {
-                replaceContent(version, newContent);
+                writeContent(session, version, writer);
                 result = version;
             } else {
                 result = kind == Kind.MAJOR ? version.createMajorVersion() : version.createMinorVersion();
-                replaceContent(result, newContent);
+                writeContent(session, result, writer);
                 result.applyLock(null, null, null);
                 if (result.getGuid() == null) {
                     // normally the BeforePersist trigger gives a new version its guid
@@ -168,10 +188,22 @@ public final class CheckoutService {
         session.markLockPersisted(version);
     }
 
-    private static void replaceContent(VersionableObject v, Content newContent) {
-        if (newContent == null) {
+    private static void writeContent(DMSSession session, VersionableObject target, ContentWriter writer) {
+        if (writer == null) {
             return;
         }
+        try {
+            Content c = writer.write(target);
+            if (c == null) {
+                throw new IllegalStateException("No content store is available");
+            }
+            session.persist(c);
+        } catch (java.io.IOException | com.hitorro.util.io.StoreException e) {
+            throw new IllegalStateException("The content could not be stored: " + e.getMessage(), e);
+        }
+    }
+
+    private static void replaceContent(VersionableObject v, Content newContent) {
         for (Content c : new java.util.ArrayList<>(v.getContents())) {
             c.decrementRefCount();
             v.getContents().remove(c);

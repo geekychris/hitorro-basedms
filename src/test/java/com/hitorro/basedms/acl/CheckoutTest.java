@@ -148,6 +148,25 @@ class CheckoutTest extends AclTestBase {
     }
 
     @Test
+    void aContentWriterStoresOnTheNewVersionAndLeavesTheCheckedOutOneAlone() throws Exception {
+        String g = newDoc(worldDelete);
+        checkout(ALICE, g);
+        DMSSession a = as(ALICE);
+        VersionableObject created = CheckoutService.checkinWith(a, (VersionableObject) a.getObjectFromGuid(g), target -> {
+            Content c = SecurityTestSupport.content("written.txt");
+            target.getContents().add(c);
+            c.incrementRefCount();
+            return c;
+        }, CheckoutService.Kind.MINOR, false);
+        a.commit();
+        assertEquals(2, versions(g));
+        assertEquals(load(g).getClass(), load(created.getGuid()).getClass(), "a new version keeps its type");
+        assertEquals(1, load(created.getGuid()).getContents().size());
+        assertEquals("written.txt", load(created.getGuid()).getContents().iterator().next().getOriginalFileName());
+        assertTrue(load(g).getContents().stream().noneMatch(c -> "written.txt".equals(c.getOriginalFileName())));
+    }
+
+    @Test
     void sameVersionKeepsTheVersionCountAndKeepLockMovesTheLock() throws Exception {
         String g = newDoc(worldDelete);
         checkout(ALICE, g);

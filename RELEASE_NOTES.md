@@ -18,7 +18,12 @@ Security (HITORRO-80)
 Changed / deprecated
 - HQL rewriting is gone; `SecurityService.applyReadFilter` and `bind` are deprecated and return the query unchanged.
   `RealmSecurityService` is deprecated.
+  **Custom `SecurityService` implementations lose their row filtering:** `applyReadFilter`/`bind` are no longer called, so a
+  service that relied on them must express its rule through ACLs (or the `dmsAccess` filter). A warning is logged once when
+  such a service is configured.
 - `VersionableObject.setBranchVersion` is a deprecated no-op; `getBranchVersion` names the first branch.
+- `CheckoutService.checkinWith(session, version, ContentWriter, kind, keepLock)` stores new content on the version a check-in makes.
+- Fixed: a new version (major, minor, branch) of a Document used to be a plain `VersionableObject` without its title; it is now a copy of the same class.
 - `createBranchVersion(DMSSession, boolean)` and `visitVersionTree(DMSSession, visitor)` are the session-explicit forms.
 
 Upgrade
