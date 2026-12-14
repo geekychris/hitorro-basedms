@@ -21,6 +21,7 @@
  */
 package com.hitorro.base.objects;
 
+import com.hitorro.basedms.session.DMSSession;
 import com.hitorro.base.typesystem.accessors.GuidAccessor;
 import com.hitorro.basedms.session.DMSSessionFactory;
 import com.hitorro.util.core.Log;
@@ -106,9 +107,11 @@ public class Reference extends VersionBaseType {
         List<Reference> list = new ArrayList<Reference>();
         // values are bound, never concatenated; refType is filtered only when a type is given
         if (type == null) {
-            session.getObjects(Reference.class, "where fromGuid = :a and toGuid = :b", list, from, to);
+            list.addAll(((DMSSession) session).findAll(Reference.class, "where fromGuid = :a and toGuid = :b",
+                    DMSSession.params("a", from, "b", to)));
         } else {
-            session.getObjects(Reference.class, "where fromGuid = :a and toGuid = :b and refType = :c", list, from, to, type);
+            list.addAll(((DMSSession) session).findAll(Reference.class,
+                    "where fromGuid = :a and toGuid = :b and refType = :c", DMSSession.params("a", from, "b", to, "c", type)));
         }
         return list;
     }

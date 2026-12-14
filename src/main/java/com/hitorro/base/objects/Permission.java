@@ -21,6 +21,7 @@
  */
 package com.hitorro.base.objects;
 
+import com.hitorro.basedms.session.DMSSession;
 import com.hitorro.base.typesystem.accessors.GuidAccessor;
 import com.hitorro.util.auth.PermissionInterface;
 import com.hitorro.util.io.StoreException;
@@ -78,7 +79,7 @@ public class Permission extends VersionableObject implements PermissionInterface
      * @return the Permission, which will be null if not found
      */
     public static Permission getPermissionForName(BaseSession session, String name) {
-        return (Permission) session.getObject(Permission.class, "where name = :a", name);
+        return ((DMSSession) session).findOne(Permission.class, "where name = :a", DMSSession.params("a", name));
     }
 
     /**

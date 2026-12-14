@@ -142,19 +142,45 @@ public class ApiToken extends VersionBaseType {
 
     /**
      * The stored token for a raw token, whether or not it is still valid; null if unknown. Bound parameter.
+     * Authentication looks a token up before it knows who the caller is, so this is for system sessions only
+     * ({@code DMSSessionFactory.getSystemSession()}).
+     *
+     * @throws SecurityException on any other session
      */
     public static ApiToken findByRawToken(DMSSession session, String rawToken) {
-        return (ApiToken) session.getSingleObject(ApiToken.class, "where tokenHash = :a", hash(rawToken));
+        requireSystem(session, "ApiToken.findByRawToken");
+        return session.findFirst(ApiToken.class, "where tokenHash = :a", DMSSession.params("a", hash(rawToken)));
     }
 
+    /**
+     * The tokens of a user, oldest first. Allowed for system sessions, administrators and the user themselves (the
+     * principal's user name is the user with this id); anyone else gets a {@link SecurityException}. Tokens carry no
+     * realm, so without this check any signed in user could list everyone's.
+     */
     public static List<ApiToken> forUser(DMSSession session, long userId) {
-        List<ApiToken> list = new java.util.ArrayList<>();
-        session.getObjects(ApiToken.class, "where userId = :a order by createdAt", list, userId);
-        return list;
+        com.hitorro.basedms.security.DMSPrincipal p = session.getPrincipal();
+        boolean allowed = p.isSystem() || (!p.isAnonymous() && p.isAdmin());
+        if (!allowed && !p.isAnonymous() && p.userName() != null) {
+            User me = User.getUserForName(session, p.userName());
+            allowed = me != null && me.getId() != null && me.getId() == userId;
+        }
+        if (!allowed) {
+            throw new SecurityException("only the owner, an administrator or a system session may list a user's tokens");
+        }
+        return new java.util.ArrayList<>(session.findAll(ApiToken.class, "where userId = :a order by createdAt",
+                DMSSession.params("a", userId)));
     }
 
+    /** The token with this id (prefix). System sessions only, like {@link #findByRawToken}. */
     public static ApiToken findByPrefix(DMSSession session, String prefix) {
-        return (ApiToken) session.getSingleObject(ApiToken.class, "where prefix = :a", prefix);
+        requireSystem(session, "ApiToken.findByPrefix");
+        return session.findFirst(ApiToken.class, "where prefix = :a", DMSSession.params("a", prefix));
+    }
+
+    private static void requireSystem(DMSSession session, String what) {
+        if (session == null || !session.isSystemSession()) {
+            throw new SecurityException(what + " needs a system session (DMSSessionFactory.getSystemSession())");
+        }
     }
 
     public boolean isActive(Date now) {

@@ -149,7 +149,7 @@ public class Forum extends Container {
         if (name == null) {
             return null;
         }
-        return (Forum) session.getObject(Forum.class, "where name= :a", name);
+        return ((DMSSession) session).findOne(Forum.class, "where name= :a", DMSSession.params("a", name));
     }
 
     public void copy(VersionableObject orig) {

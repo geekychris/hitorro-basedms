@@ -590,7 +590,9 @@ public class VersionableObject extends GuidBaseType implements com.hitorro.util.
      */
     public List<VersionableObject> unlinkFromVersionTree(com.hitorro.basedms.session.DMSSession session) {
         List<VersionableObject> refs = new ArrayList<>(
-                session.createQuery(VersionReferencesQuery, VersionableObject.class)
+                // integrity work on a version the caller was already allowed to delete: it must see every version that
+                // points at this one, whatever its realm
+                session.createUnsecuredQuery(VersionReferencesQuery, VersionableObject.class)
                         .setParameter("o", this)
                         .list());
         if (refs.isEmpty()) {

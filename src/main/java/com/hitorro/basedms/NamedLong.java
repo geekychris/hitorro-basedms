@@ -21,6 +21,7 @@
  */
 package com.hitorro.basedms;
 
+import com.hitorro.basedms.session.DMSSession;
 import com.hitorro.base.objects.NamedLongEntry;
 import com.hitorro.basedms.session.DMSSessionFactory;
 import com.hitorro.util.core.string.Fmt;
@@ -181,8 +182,8 @@ public class NamedLong {
 
     /** The entry for a name, looked up with a bound parameter. */
     private static Object firstEntry(BaseSession session, String name) {
-        java.util.List<Object> found = new java.util.ArrayList<>();
-        session.getObjects(NamedLongEntry.class, "where name = :a", found, name);
+        java.util.List<NamedLongEntry> found = ((DMSSession) session).findAll(NamedLongEntry.class,
+                "where name = :a", DMSSession.params("a", name));
         return found.isEmpty() ? null : found.get(0);
     }
 

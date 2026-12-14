@@ -83,7 +83,7 @@ class DmsSchemaTest {
         try {
             for (Class<?> c : ALL_ENTITIES) {
                 List<Object> rows = new java.util.ArrayList<>();
-                s.getObjects(c, "where id < 0", rows);
+                rows.addAll(s.findAll(c, "where id < 0", java.util.Map.of()));
                 assertTrue(rows.isEmpty(), c.getSimpleName());
             }
         } finally {
@@ -109,7 +109,7 @@ class DmsSchemaTest {
                 }
             }
         }
-        DMSSession s = TestSessionFactory.newSession(false);
+        DMSSession s = TestSessionFactory.newSystemSession();
         try {
             s.doJdbcWork(connection -> {
               try {
@@ -175,9 +175,9 @@ class DmsSchemaTest {
         // read it back as PersistedSerializedObject.getPSO does: load, then stream the blob
         DMSSession r = TestSessionFactory.newSession(false);
         try {
-            PersistedSerializedObject<?> loaded = (PersistedSerializedObject<?>) r.getObject(
+            PersistedSerializedObject<?> loaded = (PersistedSerializedObject<?>) r.findOne(
                     PersistedSerializedObject.class, "where collectionId= :a and name= :b",
-                    PersistedSerializedObject.CollectionID_Queue, name);
+                    DMSSession.params("a", PersistedSerializedObject.CollectionID_Queue, "b", name));
             assertNotNull(loaded);
             Blob blob = loaded.getBlobContent();
             assertEquals(content.length, blob.length());

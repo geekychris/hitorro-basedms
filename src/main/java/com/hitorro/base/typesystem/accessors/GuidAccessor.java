@@ -122,11 +122,10 @@ public class GuidAccessor implements com.hitorro.util.typesystem.Accessor {
             if (guidSansType.charAt(0) == 's') {
                 return getObjectSoftRef(guidSansType.substring(2), session);
             }
-            // With security on, the session's SecurityService adds its visibility predicate to the query (versionable
-            // types only: others have no realm), then judges the result (content by its owner).
-            Query qq = session.createQuery(isVersionable(type) ? session.filtered(query, "e") : query);
+            // With security on, createQuery adds the session's visibility predicate (versionable types only: others
+            // have no realm), then readable() judges the result (content by its owner).
+            Query qq = session.createQuery(query);
             qq.setParameter("id", quid);
-            session.bindSecurity(qq);
 
             List l = qq.list();
             if (ListUtil.nullOrEmpty(l)) {
@@ -144,7 +143,7 @@ public class GuidAccessor implements com.hitorro.util.typesystem.Accessor {
 
     public com.hitorro.util.typesystem.HTSerializable getObjectSoftRef(String softRef, DMSSession session) {
         try {
-            Query qq = session.createQuery(isVersionable(type) ? session.filtered(this.softQuery, "e") : this.softQuery);
+            Query qq = session.createQuery(this.softQuery);
 
             String parts[] = StringUtil.tokenizeFromSingleChar(softRef, com.hitorro.util.typesystem.Type.SoftFieldSeperator);
             if (parts.length != softRefField.length) {
@@ -155,7 +154,6 @@ public class GuidAccessor implements com.hitorro.util.typesystem.Accessor {
             for (int i = 0; i < parts.length; i++) {
                 qq.setParameter(softRefField[i], parts[i]);
             }
-            session.bindSecurity(qq);
 
             return session.readable((com.hitorro.util.typesystem.HTSerializable) qq.uniqueResult());
         } catch (Exception e) {

@@ -31,7 +31,8 @@ import java.sql.Statement;
 
 public class JDBCUtils {
     public static final int performSimpleJDBCUpdate(String sqlStatement) {
-        BaseSession session = BaseSessionFactory.getFactory().getSession();
+        // raw JDBC is for system sessions only
+        BaseSession session = ((DMSSessionFactory) BaseSessionFactory.getFactory()).getSystemSession();
         try {
             session.doJdbcWork(connection -> {
                 Statement s = null;

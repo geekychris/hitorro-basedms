@@ -172,7 +172,7 @@ public class PasswordMigration {
         }
         int cleared = 0;
         if (!erasable.isEmpty()) {
-            DMSSession s = ((DMSSessionFactory) DMSSessionFactory.getFactory()).getSession();
+            DMSSession s = ((DMSSessionFactory) DMSSessionFactory.getFactory()).getSystemSession();
             try {
                 final int[] n = {0};
                 s.doJdbcWork(c -> {
@@ -200,7 +200,7 @@ public class PasswordMigration {
 
     private static List<Row> readRows() {
         List<Row> rows = new ArrayList<>();
-        DMSSession read = ((DMSSessionFactory) DMSSessionFactory.getFactory()).getSession();
+        DMSSession read = ((DMSSessionFactory) DMSSessionFactory.getFactory()).getSystemSession();
         try {
             read.doJdbcWork(c -> {
                 rows.addAll(readRows(c));
@@ -232,7 +232,7 @@ public class PasswordMigration {
 
     /** Sets passwordHash if it is still what was read (compare-and-set); the plaintext column is not touched. */
     private boolean storeHash(long id, String oldHash, String newHash) {
-        DMSSession s = ((DMSSessionFactory) DMSSessionFactory.getFactory()).getSession();
+        DMSSession s = ((DMSSessionFactory) DMSSessionFactory.getFactory()).getSystemSession();
         try {
             final boolean[] ok = {false};
             s.doJdbcWork(c -> {

@@ -98,15 +98,13 @@ public class Container extends VersionableObject {
 
     public Query getQuery(BaseSession sess, String queryString) {
         DMSSession dms = (DMSSession) sess;
-        // with security on, only what the principal may read; a no-op otherwise
-        queryString = dms.filtered(queryString, null);
+        // createQuery adds the principal's read filter when security is on
         // The default query ("from X s join s.containers c ...") has no select clause. Hibernate 6
         // returned the root entity for it; Hibernate 7 needs the result type to do the same.
         Query q = hasSelectClause(queryString)
                 ? dms.createQuery(queryString)
                 : dms.createQuery(queryString, VersionableObject.class);
         q.setParameter("id", this.getId());
-        dms.bindSecurity(q);
         return q;
     }
 

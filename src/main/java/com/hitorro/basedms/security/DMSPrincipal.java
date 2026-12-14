@@ -43,6 +43,13 @@ import java.util.Set;
 public record DMSPrincipal(String subject, String userName, Set<String> roles, String realm) {
     public static final String AdminRole = "admin";
     public static final DMSPrincipal ANONYMOUS = new DMSPrincipal(null, null, Set.of(), null);
+    /**
+     * The principal of internal, system work (schema migrations, raw JDBC, token lookups). It acts as an administrator
+     * and is recognised by identity ({@link #isSystem()}), never by value: a record with the same fields is just an
+     * ordinary principal. Only {@code DMSSessionFactory.getSystemSession()} hands it to a session; {@code
+     * DMSSession.setPrincipal} refuses it.
+     */
+    public static final DMSPrincipal SYSTEM = new DMSPrincipal("system", "system", Set.of(AdminRole), null);
 
     public DMSPrincipal {
         Set<String> lower = new HashSet<>();
@@ -57,6 +64,14 @@ public record DMSPrincipal(String subject, String userName, Set<String> roles, S
         if (realm != null && realm.isEmpty()) {
             realm = null;
         }
+    }
+
+    /**
+     * True only for the {@link #SYSTEM} instance itself (identity, not equality, so a forged principal does not
+     * qualify).
+     */
+    public boolean isSystem() {
+        return this == SYSTEM;
     }
 
     public boolean isAnonymous() {

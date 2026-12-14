@@ -93,6 +93,17 @@ public class DMSSessionFactory extends BaseSessionFactory<BaseSession> {
         return registerSession(new DMSSession());
     }
 
+    /**
+     * A session that acts as {@link com.hitorro.basedms.security.DMSPrincipal#SYSTEM}: for internal work that needs
+     * raw JDBC / native SQL ({@link DMSSession#doJdbcWork}), schema maintenance and token lookups. Never hand one
+     * to request handling code. Close it like any other session.
+     */
+    public DMSSession getSystemSession() {
+        DMSSession s = new DMSSession();
+        s.markSystem();
+        return registerSession(s);
+    }
+
     public DMSSession getCachedDMSSession() {
         return registerSession(new DMSSession(true));
     }

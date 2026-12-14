@@ -66,7 +66,7 @@ public class ScheduledJob extends VersionableObject {
     public static final int SerializationVersion = 1;
     public static final String ParametersGuidKey = "parametersguid";
     private static ListValue[] _classChoices;
-    private static String ActiveJobsQuery = " where state = " + Constants.ActiveState;
+    private static final String ActiveJobsQuery = "where state = :state";
     
     @Column(name = "name", length = 80, nullable = false)
     private String _name;
@@ -89,7 +89,7 @@ public class ScheduledJob extends VersionableObject {
 
     public static List<ScheduledJob> getActiveJobs(DMSSession session) {
         List<ScheduledJob> jobs = new ArrayList<ScheduledJob>();
-        session.getObjects(ScheduledJob.class, ActiveJobsQuery, jobs);
+        jobs.addAll(session.findAll(ScheduledJob.class, ActiveJobsQuery, DMSSession.params("state", Constants.ActiveState)));
 
         return jobs;
     }

@@ -69,7 +69,7 @@ class ApiTokenTest extends DbMatrixTest {
         s.persist(expired.token());
         s.commit();
 
-        DMSSession r = newSession();
+        DMSSession r = com.hitorro.basedms.session.TestSessionFactory.newSystemSession();
         ApiToken found = ApiToken.findByRawToken(r, ok.rawToken());
         assertNotNull(found);
         assertTrue(found.isActive(new Date()));
@@ -80,9 +80,9 @@ class ApiTokenTest extends DbMatrixTest {
         found.revoke();
         r.saveOrUpdate(found);
         r.commit();
-        assertFalse(ApiToken.findByRawToken(newSession(), ok.rawToken()).isActive(new Date()));
-        assertEquals(2, ApiToken.forUser(newSession(), u.getId()).size());
-        assertNotNull(ApiToken.findByPrefix(newSession(), ok.token().getPrefix()));
+        assertFalse(ApiToken.findByRawToken(com.hitorro.basedms.session.TestSessionFactory.newSystemSession(), ok.rawToken()).isActive(new Date()));
+        assertEquals(2, ApiToken.forUser(com.hitorro.basedms.session.TestSessionFactory.newSystemSession(), u.getId()).size());
+        assertNotNull(ApiToken.findByPrefix(com.hitorro.basedms.session.TestSessionFactory.newSystemSession(), ok.token().getPrefix()));
     }
 
     @Test

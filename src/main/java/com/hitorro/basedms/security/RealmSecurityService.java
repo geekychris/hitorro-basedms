@@ -76,10 +76,30 @@ public final class RealmSecurityService implements SecurityService {
     }
 
     public String applyReadFilter(String hql, String rootAlias, DMSPrincipal principal) {
+        return applyReadFilter(hql, rootAlias, principal, e -> true);
+    }
+
+    @Override
+    public String applyReadFilter(String hql, String rootAlias, DMSPrincipal principal,
+                                  java.util.function.Predicate<String> hasRealm) {
         if (principal != null && !principal.isAnonymous() && principal.isAdmin()) {
             return hql;
         }
-        String alias = rootAlias != null ? rootAlias : HqlClauses.rootAlias(hql);
+        HqlClauses.Analysis a = HqlClauses.analyse(hql);
+        if (a.malformed()) {
+            throw new SecurityException("query cannot be secured, it is not well formed (parentheses, quotes, comments): " + hql);
+        }
+        if (a.unsupported()) {
+            throw new SecurityException("query cannot be secured, it uses a set operation (union/intersect/except), a "
+                    + "with clause, has no from clause or its from clause does not start with an entity: " + hql);
+        }
+        if (a.rootEntity() != null && !hasRealm.test(a.rootEntity())) {
+            return hql;
+        }
+        String alias = rootAlias != null ? rootAlias : a.rootAlias();
+        if (alias == null && a.joins()) {
+            throw new SecurityException("query cannot be secured, give the root entity an alias: " + hql);
+        }
         String prefix = alias == null ? "" : alias + ".";
         String predicate;
         if (principal == null || principal.isAnonymous()) {

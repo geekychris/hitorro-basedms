@@ -234,12 +234,12 @@ class SecurityEnforcementTest extends DbMatrixTest {
 
         // the class based variants
         List<Object> byClass = new ArrayList<>();
-        as(OUTSIDER).getObjects(Document.class, "where guid = :a", byClass, docA.getGuid());
+        byClass.addAll(as(OUTSIDER).findAll(Document.class, "where guid = :a", DMSSession.params("a", docA.getGuid())));
         assertTrue(byClass.isEmpty());
-        assertNull(as(OUTSIDER).getObject(Document.class, "where guid = :a", docA.getGuid()));
-        assertNotNull(as(ALICE).getObject(Document.class, "where guid = :a", docA.getGuid()));
-        assertNull(as(OUTSIDER).getSingleObject(Document.class, "where guid = :a", docA.getGuid()));
-        assertNotNull(as(ALICE).getSingleObject(Document.class, "where guid = :a", docA.getGuid()));
+        assertNull(as(OUTSIDER).findOne(Document.class, "where guid = :a", DMSSession.params("a", docA.getGuid())));
+        assertNotNull(as(ALICE).findOne(Document.class, "where guid = :a", DMSSession.params("a", docA.getGuid())));
+        assertNull(as(OUTSIDER).findFirst(Document.class, "where guid = :a", DMSSession.params("a", docA.getGuid())));
+        assertNotNull(as(ALICE).findFirst(Document.class, "where guid = :a", DMSSession.params("a", docA.getGuid())));
         assertNull(as(OUTSIDER).getObjectElipses("from com.hitorro.base.objects.Document where guid = :a", docA.getGuid()));
     }
 
@@ -373,7 +373,7 @@ class SecurityEnforcementTest extends DbMatrixTest {
         assertEquals(3, container.getList(securityOff()).size());
         assertNotNull(s.retrieveContentById(contentA.getId()));
         assertNotNull(s.retrieveContentById(orphan.getId()));
-        assertNotNull(s.getObject(Document.class, "where guid = :a", docB.getGuid()));
+        assertNotNull(s.findOne(Document.class, "where guid = :a", DMSSession.params("a", docB.getGuid())));
         // and the cache path
         DMSSession cached = open(true);
         assertNotNull(cached.getObjectFromGuid(docB.getGuid()));

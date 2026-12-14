@@ -379,7 +379,7 @@ public final class BasedmsDbGolden {
         DMSSession s = new DMSSession(false);
         try {
             List<Object> rows = new ArrayList<>();
-            s.getObjects(PersistedSerializedObject.class, "where id > 0", rows);
+            rows.addAll(s.findAll(PersistedSerializedObject.class, "where id > 0", java.util.Map.of()));
             rows.sort(Comparator.comparing(o -> ((PersistedSerializedObject) o).getGuid()));
             out.put("pso.count", Integer.toString(rows.size()));
             for (Object o : rows) {
@@ -410,7 +410,7 @@ public final class BasedmsDbGolden {
             }
             for (Class<?> c : new Class<?>[]{Store.class, ContentType.class, ScheduledJob.class, Category.class, DomainInfo.class}) {
                 List<Object> es = new ArrayList<>();
-                s.getObjects(c, "where id > 0", es);
+                es.addAll(s.findAll(c, "where id > 0", java.util.Map.of()));
                 out.put("entity." + c.getSimpleName() + ".count", Integer.toString(es.size()));
                 List<String> ds = new ArrayList<>();
                 for (Object e : es) ds.add(describeEntity(e));
