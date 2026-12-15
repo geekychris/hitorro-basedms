@@ -42,7 +42,12 @@ public class AuditEvent {
             BreakLock = "break-lock", LabelAssign = "label-assign", LabelRemove = "label-remove",
             AclChange = "acl-change", OwnerChange = "owner-change",
             Move = "move", Link = "link", Unlink = "unlink", Rename = "rename",
-            RenditionReady = "rendition-ready", RenditionFailed = "rendition-failed";
+            RenditionReady = "rendition-ready", RenditionFailed = "rendition-failed",
+            ContainmentAdd = "containment-add", ContainmentRemove = "containment-remove",
+            ContainmentReorder = "containment-reorder", ContainmentRebind = "containment-rebind",
+            AssemblySnapshot = "assembly-snapshot", AssemblyRender = "assembly-render", AssemblyUnfreeze = "assembly-unfreeze",
+            LifecyclePromote = "lifecycle-promote", LifecycleDemote = "lifecycle-demote",
+            LifecycleAttach = "lifecycle-attach", DeleteRefused = "delete-refused";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

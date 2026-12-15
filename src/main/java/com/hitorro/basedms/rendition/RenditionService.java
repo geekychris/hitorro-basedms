@@ -38,6 +38,7 @@ import com.hitorro.basedms.transformer.TransformJobParameters;
 import com.hitorro.basedms.transformer.TransformMethod;
 import com.hitorro.basedms.transformer.TransformerService;
 import com.hitorro.basedms.transformer.TransformerUtil;
+import com.hitorro.basedms.transformer.methods.AssemblyPdfTransformer;
 import com.hitorro.util.basefile.fs.BaseFile;
 import com.hitorro.util.core.Log;
 import com.hitorro.util.job.JobExecutionResult;
@@ -80,6 +81,11 @@ public final class RenditionService {
         BaseFile read(Content c) throws IOException;
 
         void write(Content target, BaseFile output, String mimeType) throws IOException;
+    }
+
+    /** Stores the small primary content (the manifest) an assembly needs so that its PDF can be a rendition of something. */
+    public interface ManifestWriter {
+        Content write(DMSSession system, VersionableObject owner, String json) throws IOException;
     }
 
     public enum Status {READY, PENDING, FAILED}
@@ -130,6 +136,15 @@ public final class RenditionService {
         }
     };
 
+    public static volatile ManifestWriter manifestWriter = (s, owner, json) -> {
+        com.hitorro.base.objects.ContentType ct = com.hitorro.basedms.cache.ContentTypeCache.getCache().getContentTypeByMimeType("application/json");
+        try {
+            return owner.setContent("manifest.json", ct, new java.io.ByteArrayInputStream(json.getBytes(java.nio.charset.StandardCharsets.UTF_8)), null);
+        } catch (com.hitorro.util.io.StoreException e) {
+            throw new IOException(e.getMessage(), e);
+        }
+    };
+
     private static final DMSSession.VersionListener listener = RenditionService::onVersionPersisted;
 
     private RenditionService() {
@@ -151,6 +166,13 @@ public final class RenditionService {
         try {
             FormatSeeder.seed(s);
             s.commit();
+            try {
+                com.hitorro.basedms.lifecycle.LifecycleSeeder.seed(s);
+                s.commit();
+            } catch (RuntimeException e) {
+                s.rollback();
+                Log.util.error("the document lifecycle was not installed: %s", e.getMessage());
+            }
             PolicyService.ensureDefaultPolicies(s);
             s.commit();
         } finally {
@@ -502,6 +524,9 @@ public final class RenditionService {
         if (Content.RenditionReady.equals(r.getRenditionStatus())) {
             return new Outcome(true, 0, null);
         }
+        if (AssemblyPdfTransformer.METHOD_NAME.equals(p.getTransformerMethod())) {
+            return executeAssemblyPdf(s, r, p);
+        }
         Content src = r.getSourceContentId() == null ? r.getParentRendition() : loadContent(s, r.getSourceContentId());
         if (src == null) {
             return fail(s, r, p, "the content this rendition is made from is gone");
@@ -529,6 +554,10 @@ public final class RenditionService {
         } catch (Exception e) {
             return fail(s, r, p, e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
         }
+        return ready(s, r);
+    }
+
+    private static Outcome ready(DMSSession s, Content r) {
         r.setRenditionAttempts(r.getRenditionAttempts() + 1);
         r.setRenditionStatus(Content.RenditionReady);
         r.setRenditionError(null);
@@ -536,6 +565,96 @@ public final class RenditionService {
                 "modifier", String.valueOf(r.getPageModifier())));
         s.commit();
         return new Outcome(true, 0, null);
+    }
+
+    /**
+     * The step that stitches an assembly: its parts were fixed (and the requester's access checked) when the render was
+     * requested. A part whose own rendition is not ready makes the job wait; one that failed for good fails this one,
+     * naming the node.
+     */
+    private static Outcome executeAssemblyPdf(DMSSession s, Content r, TransformJobParameters p) {
+        try {
+            List<AssemblyPdfTransformer.Part> loaded = new ArrayList<>();
+            for (AssemblyPdfTransformer.Part part : AssemblyPdfTransformer.decode(p.getTransformerMethodArgs())) {
+                if (part.contentId() == null) {
+                    loaded.add(part);
+                    continue;
+                }
+                Content c = loadContent(s, part.contentId());
+                if (c == null) {
+                    return fail(s, r, p, "the content of \"" + part.title() + "\" is gone", true);
+                }
+                if (c.getParentRendition() != null && !Content.RenditionReady.equals(c.getRenditionStatus())) {
+                    if (Content.RenditionFailed.equals(c.getRenditionStatus()) && c.getRenditionAttempts() > MaxRetries) {
+                        return fail(s, r, p, "the PDF of \"" + part.title() + "\" could not be made: " + c.getRenditionError(), true);
+                    }
+                    return new Outcome(false, 1, "waiting for the PDF of \"" + part.title() + "\"");
+                }
+                loaded.add(part.withPdf(io.read(c)));
+            }
+            BaseFile out = AssemblyPdfTransformer.merge(loaded, AssemblyPdfTransformer.wantsBookmarks(p.getTransformerMethodArgs()));
+            if (!BaseFile.notNullAndExists(out)) {
+                throw new IOException("the assembly PDF could not be made");
+            }
+            io.write(r, out, "application/pdf");
+        } catch (Exception e) {
+            return fail(s, r, p, e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+        }
+        return ready(s, r);
+    }
+
+    /**
+     * Queues the stitched PDF of an assembly as a rendition of the assembly's manifest content (made here when the
+     * assembly has none). The caller has checked access and fixed the parts. Asking again returns the rendition that
+     * exists (ready or pending); a failed one is queued again.
+     */
+    public static Result requestAssemblyPdf(String assemblyGuid, List<AssemblyPdfTransformer.Part> parts, boolean bookmarks, String manifestJson) {
+        DMSSession s = ((DMSSessionFactory) DMSSessionFactory.getFactory()).getSystemSession();
+        List<TransformJobParameters> jobs = new ArrayList<>();
+        try {
+            VersionableObject vo = (VersionableObject) s.getObjectFromGuid(assemblyGuid);
+            if (vo == null) {
+                throw new IllegalArgumentException("no such assembly");
+            }
+            Format pdf = FormatService.find(s, "pdf");
+            if (pdf == null) {
+                throw new IllegalStateException("the pdf format is not defined");
+            }
+            Content primary = primaryContent(vo);
+            if (primary == null) {
+                try {
+                    primary = manifestWriter.write(s, vo, manifestJson);
+                } catch (IOException e) {
+                    throw new IllegalStateException("the manifest could not be stored: " + e.getMessage(), e);
+                }
+                s.persist(primary);
+                s.flushSupport();
+            }
+            Content row = find(primary, pdf, null);
+            if (row != null && !Content.RenditionFailed.equals(row.getRenditionStatus())) {
+                return resultOf(row);
+            }
+            if (row == null) {
+                row = placeholder(s, primary, primary, new Want(pdf, null, null, null));
+            } else {
+                row.setRenditionStatus(Content.RenditionPending);
+                row.setRenditionError(null);
+                row.setRenditionAttempts(0);
+            }
+            TransformJobParameters j = new TransformJobParameters();
+            j.provisionId();
+            j.setRenditionContentId(row.getId());
+            j.setJobGuid(vo.getGuid());
+            j.setTransformerMethod(AssemblyPdfTransformer.METHOD_NAME);
+            j.setTransformerMethodArgs(AssemblyPdfTransformer.encode(parts, bookmarks));
+            jobs.add(j);
+            s.commit();
+            Result res = resultOf(row);
+            enqueueAll(jobs);
+            return res;
+        } finally {
+            DMSSessionFactory.getFactory().rollbackClose(s);
+        }
     }
 
     private static Outcome fail(DMSSession s, Content r, TransformJobParameters p, String error) {

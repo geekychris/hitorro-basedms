@@ -117,6 +117,63 @@ public final class LabelService {
 
     // ---------------------------------------------------------------- system API
 
+    /** Is this a well formed label name (CURRENT and LATEST included)? */
+    public static boolean isValidName(String label) {
+        return label != null && Valid.matcher(label).matches();
+    }
+
+    /**
+     * The version of a tree that has a label, whoever may see it: for structure resolution, which decides access
+     * itself afterwards. Null when the tree or the label does not exist. CURRENT and LATEST fall back to the head of the
+     * main line.
+     */
+    public static VersionableObject findByLabelInternal(DMSSession session, String canonicalGuid, String label) {
+        if (!VersionLabel.Latest.equalsIgnoreCase(label)) {
+            List<VersionableObject> l = session.createUnsecuredQuery(
+                    "select l.version from VersionLabel l where l.canonicalGuid = :g and l.label = :l", VersionableObject.class)
+                    .setParameter("g", canonicalGuid).setParameter("l", normalize(label)).list();
+            if (!l.isEmpty()) {
+                return l.get(0);
+            }
+            if (!VersionLabel.Current.equalsIgnoreCase(label)) {
+                return null;
+            }
+        }
+        return headInternal(session, canonicalGuid);
+    }
+
+    /** The head of the main line of a tree, whoever may see it; null when the tree does not exist. */
+    public static VersionableObject headInternal(DMSSession session, String canonicalGuid) {
+        List<VersionableObject> roots = session.createUnsecuredQuery("from VersionableObject v where v.guid = :g", VersionableObject.class)
+                .setParameter("g", canonicalGuid).list();
+        return roots.isEmpty() ? null : VersionTree.mainLineHead(roots.get(0));
+    }
+
+    /**
+     * Put a label on a version, moving it from the version that has it now, without the VERSION check of
+     * {@link #assignLabel}: for a lifecycle state that sets a label (the permit to run the lifecycle is the grant).
+     * Does not audit; the caller does.
+     */
+    public static void assignInternal(DMSSession session, VersionableObject version, String label) {
+        if (!isValidName(label) || VersionLabel.isReserved(label)) {
+            throw new IllegalArgumentException("not a label a lifecycle may set: " + label);
+        }
+        assign(session, version, label);
+    }
+
+    /** Remove a label from a version when it holds it, without the VERSION check; true when a row was removed. */
+    public static boolean removeInternal(DMSSession session, VersionableObject version, String label) {
+        if (VersionLabel.isReserved(label)) {
+            return false;
+        }
+        VersionLabel l = row(session, version.getCanonicalGuid(), label);
+        if (l == null || !VersionTree.same(l.getVersion(), version)) {
+            return false;
+        }
+        session.removeSupport(l);
+        return true;
+    }
+
     /** Move CURRENT to a version (no access check: internal, part of creating or deleting versions). */
     public static void setCurrentInternal(DMSSession session, VersionableObject version) {
         assign(session, version, VersionLabel.Current);

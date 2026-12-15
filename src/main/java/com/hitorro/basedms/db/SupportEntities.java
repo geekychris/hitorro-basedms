@@ -23,7 +23,11 @@ package com.hitorro.basedms.db;
 
 import com.hitorro.base.objects.Acl;
 import com.hitorro.base.objects.AclEntry;
+import com.hitorro.base.objects.AssemblyNode;
 import com.hitorro.base.objects.AuditEvent;
+import com.hitorro.base.objects.Containment;
+import com.hitorro.base.objects.Lifecycle;
+import com.hitorro.base.objects.LifecycleState;
 import com.hitorro.base.objects.FolderMigrationLog;
 import com.hitorro.base.objects.Format;
 import com.hitorro.base.objects.RenditionDescriptor;
@@ -36,7 +40,8 @@ import com.hitorro.base.objects.VersionLabel;
  */
 public final class SupportEntities {
     public static final Class<?>[] ALL = {Acl.class, AclEntry.class, VersionLabel.class, AuditEvent.class,
-            Format.class, RenditionPolicy.class, RenditionDescriptor.class, FolderMigrationLog.class};
+            Format.class, RenditionPolicy.class, RenditionDescriptor.class, FolderMigrationLog.class,
+            Containment.class, AssemblyNode.class, Lifecycle.class, LifecycleState.class};
 
     private SupportEntities() {
     }
@@ -46,6 +51,7 @@ public final class SupportEntities {
      * type definition, and asking the TypeManager logs "No type found" for every load and persist.
      */
     public static boolean is(Object o) {
-        return o instanceof Acl || o instanceof AclEntry || o instanceof VersionLabel || o instanceof AuditEvent;
+        return o instanceof Acl || o instanceof AclEntry || o instanceof VersionLabel || o instanceof AuditEvent
+                || o instanceof Containment || o instanceof AssemblyNode || o instanceof Lifecycle || o instanceof LifecycleState;
     }
 }
