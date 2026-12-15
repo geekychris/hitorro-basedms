@@ -142,14 +142,21 @@ public class QueueUtil {
         BaseSession session = DMSSessionFactory.getFactory().getSession();
         try {
             if (jer.getCompleteWithRewrite()) {
+                // pso is detached (the worker's session is closed). saveOrUpdate is a merge() under Hibernate 7, which
+                // copies the @Lob payload and Postgres refuses that outside a transaction, so rewrite the row by id.
                 pso.setEffectiveFrom(new Date());
                 pso.setName(jer.getNewEventName());
                 pso.setCollectionId(jer.getCollectionID());
-                session.saveOrUpdate(pso);
+                ((com.hitorro.basedms.session.DMSSession) session).createUnsecuredQuery("update PersistedSerializedObject p set p.effectiveFrom = :f, p.name = :n,"
+                                + " p.collectionId = :c where p.id = :i")
+                        .setParameter("f", pso.getEffectiveFrom())
+                        .setParameter("n", pso.getName())
+                        .setParameter("c", pso.getCollectionId())
+                        .setParameter("i", pso.getId())
+                        .executeUpdate();
             } else {
-                // pso was loaded by the worker in a session that is now closed: refresh() on it throws
-                // DetachedObjectException. Re-attach it to this session first, then delete (HITORRO-88).
-                session.saveOrUpdate(pso);
+                // refresh() on the detached row threw DetachedObjectException (HITORRO-88). delete() removes a
+                // detached row by id (getReference), without copying its payload.
                 session.delete(pso);
             }
         } finally {

@@ -21,6 +21,42 @@ class QueueUtilActionCompleteTest extends AclTestBase {
                 .setParameter("i", id).uniqueResult();
     }
 
+    private PersistedSerializedObject enqueueAndDetach() throws Exception {
+        DMSSession enq = system();
+        PersistedSerializedObject enqueued = new PersistedSerializedObject();
+        enqueued.setGuid("pso:" + java.util.UUID.randomUUID());
+        enqueued.setEffectiveFrom(new java.util.Date());
+        enqueued.setName(com.hitorro.basedms.job.JobService.PSO_JOB_NAME);
+        enqueued.setPriority(1);
+        enqueued.setSerializableObject(new DecisionJobParameters(), enq);
+        enqueued.setCollectionId(PersistedSerializedObject.CollectionID_Queue);
+        enq.persist(enqueued);
+        enq.commit();
+        DMSSession worker = system();
+        PersistedSerializedObject detached = worker.createUnsecuredQuery(
+                "from PersistedSerializedObject p where p.id = :i", PersistedSerializedObject.class)
+                .setParameter("i", enqueued.getId()).uniqueResult();
+        worker.rollbackAndClose();
+        return detached;
+    }
+
+    @Test
+    void actionCompleteRewritesTheRowOfAJobLoadedInAnotherSession() throws Exception {
+        PersistedSerializedObject detached = enqueueAndDetach();
+        long id = detached.getId();
+        JobExecutionResult jer = new JobExecutionResult(0, new DecisionJobParameters());
+        jer.setNewEventName("Rewritten", PersistedSerializedObject.CollectionID_QueueItemDone);
+
+        assertTrue(QueueUtil.actionComplete(jer, detached, "g"));
+
+        DMSSession s = system();
+        PersistedSerializedObject row = s.createUnsecuredQuery("from PersistedSerializedObject p where p.id = :i",
+                PersistedSerializedObject.class).setParameter("i", id).uniqueResult();
+        assertEquals("Rewritten", row.getName());
+        assertEquals(PersistedSerializedObject.CollectionID_QueueItemDone, row.getCollectionId());
+        s.rollbackAndClose();
+    }
+
     @Test
     void actionCompleteDeletesTheRowOfAJobLoadedInAnotherSession() throws Exception {
         DMSSession enq = system();
