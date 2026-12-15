@@ -147,8 +147,14 @@ public class QueueUtil {
                 pso.setCollectionId(jer.getCollectionID());
                 session.saveOrUpdate(pso);
             } else {
-                session.refresh(pso);
-                session.delete(pso);
+                // pso was loaded by the worker in a session that is now closed: refresh() on it throws
+                // DetachedObjectException. Re-load the row by id in this session and delete that (HITORRO-88).
+                PersistedSerializedObject managed = ((com.hitorro.basedms.session.DMSSession) session).createUnsecuredQuery(
+                        "from PersistedSerializedObject p where p.id = :i", PersistedSerializedObject.class)
+                        .setParameter("i", pso.getId()).uniqueResult();
+                if (managed != null) {
+                    session.delete(managed);
+                }
             }
         } finally {
 
