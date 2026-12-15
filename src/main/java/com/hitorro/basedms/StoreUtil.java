@@ -25,6 +25,8 @@ import com.hitorro.base.objects.Store;
 import com.hitorro.base.objects.StoreType;
 import com.hitorro.basedms.cache.StoreCache;
 
+import java.util.function.Function;
+
 /**
  * Set of utilities for File Store objects.
  *
@@ -34,43 +36,39 @@ public class StoreUtil {
     private static StoreCache s_storeCache = null;
 
     public synchronized static Store getDefaultStore() {
-        ensureStoreCache();
-        if (s_storeCache == null) {
-            return null;
-        }
-        return s_storeCache.getDefaultStore();
+        return lookup(StoreCache::getDefaultStore);
     }
 
     public synchronized static Store getStore(String name) {
-        ensureStoreCache();
-        if (s_storeCache == null) {
-            return null;
-        }
-        return s_storeCache.getStore(name);
+        return lookup(c -> c.getStore(name));
     }
 
     public synchronized static Store getStoreByGuid(String name) {
-        ensureStoreCache();
-        if (s_storeCache == null) {
-            return null;
-        }
-        return s_storeCache.getStoreByGuid(name);
+        return lookup(c -> c.getStoreByGuid(name));
     }
 
     public synchronized static Store getBlobStore() {
-        ensureStoreCache();
-        if (s_storeCache == null) {
-            return null;
-        }
-        return s_storeCache.getStore(StoreType.Blob.name());
+        return lookup(c -> c.getStore(StoreType.Blob.name()));
     }
 
     public synchronized static Store getLinkStore() {
+        return lookup(c -> c.getStore(StoreType.Link.name()));
+    }
+
+    /**
+     * HITORRO-89: a registry read on an empty database (before the bootstrap creates the default store) must not stay
+     * stale for the JVM's life. A miss on the cached registry reloads it once from the database and asks again.
+     */
+    private static Store lookup(Function<StoreCache, Store> finder) {
         ensureStoreCache();
-        if (s_storeCache == null) {
-            return null;
+        Store found = finder.apply(s_storeCache);
+        if (found == null) {
+            StoreCache fresh = new StoreCache();
+            fresh.load();
+            s_storeCache = fresh;
+            found = finder.apply(fresh);
         }
-        return s_storeCache.getStore(StoreType.Link.name());
+        return found;
     }
 
     private static void ensureStoreCache() {
