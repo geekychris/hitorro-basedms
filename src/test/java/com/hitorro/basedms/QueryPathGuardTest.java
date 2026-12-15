@@ -38,6 +38,7 @@ class QueryPathGuardTest {
     private static final Map<String, Map<String, String>> CORE = Map.of(
             "createUnsecuredQuery", pairs(
                     "DMSSession.java", "defines it",
+                    "QueueUtil.java", "the queue worker rewrites its own detached queue row by id; a merge would copy the Blob, which Postgres refuses in auto-commit",
                     "VersionableObject.java", "unlinkFromVersionTree must see every version that points at the one being deleted",
                     "ApiToken.java", "token lookups: by raw token (the credential itself) and, after an owner/admin check, by user or prefix",
                     "VersionTree.java", "version tree integrity: branch children and heads are read whatever the principal may see",
