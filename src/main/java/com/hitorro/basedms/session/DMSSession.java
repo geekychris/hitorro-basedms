@@ -478,7 +478,9 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
         ensureSession();
         if (!(o instanceof Acl || o instanceof com.hitorro.base.objects.AclEntry || o instanceof com.hitorro.base.objects.VersionLabel
                 || o instanceof AuditEvent || o instanceof com.hitorro.base.objects.Format
-                || o instanceof com.hitorro.base.objects.RenditionPolicy)) {
+                || o instanceof com.hitorro.base.objects.RenditionPolicy || o instanceof com.hitorro.base.objects.Containment
+                || o instanceof com.hitorro.base.objects.AssemblyNode || o instanceof com.hitorro.base.objects.Lifecycle
+                || o instanceof com.hitorro.base.objects.LifecycleState)) {
             throw new IllegalArgumentException("not a support entity: " + o.getClass().getName());
         }
         m_session.persist(o);
@@ -597,6 +599,11 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
         authorizedOwnership.add(vo);
         AuditService.record(this, AuditEvent.AclChange, vo, java.util.Map.of("from", String.valueOf(before),
                 "to", acl == null ? "null" : acl.getName()));
+    }
+
+    /** Mark an object whose ACL or owner a trusted internal path (a lifecycle state) changed, so the change listener lets it pass. */
+    public void allowOwnershipChange(VersionableObject vo) {
+        authorizedOwnership.add(vo);
     }
 
     /** Change the owner of an object. Needs the CHANGE_OWNER permit. Audited. */
@@ -951,6 +958,13 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
                 if (quietAudit == 0) {
                     AuditService.record(this, newVersion ? AuditEvent.NewVersion : AuditEvent.Create, vo,
                             newVersion ? java.util.Map.of("from", String.valueOf(parent.getVersionLabel())) : null);
+                }
+                if (newVersion) {
+                    // the structure of the version it continues: older versions keep theirs
+                    com.hitorro.basedms.containment.ContainmentService.copyRows(this, parent, vo);
+                }
+                if (vo.getLifecycle() != null && vo.getLifecycleState() == null) {
+                    com.hitorro.basedms.lifecycle.LifecycleService.enterInitialState(this, vo);
                 }
             });
         } finally {
@@ -1968,7 +1982,7 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
             "parentVersion", "canonical", "canonicalGuid", "versionStamp", "commitCount", "stale", "isIndexed", "indexName",
             "shouldIndex", "identityHash");
     private static final Set<String> LockProperties = Set.of("lockOwner", "lockDate", "lockMachine");
-    private static final Set<String> OwnershipProperties = Set.of("acl", "owner");
+    private static final Set<String> OwnershipProperties = Set.of("acl", "owner", "lifecycle", "lifecycleState");
 
     /**
      * Look at the versionable objects of this session that have unsaved changes (all of them, or just {@code only}):

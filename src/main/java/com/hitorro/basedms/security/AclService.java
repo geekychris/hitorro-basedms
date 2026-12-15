@@ -175,6 +175,16 @@ public final class AclService {
         return a != null || !systemDefaultFallback ? a : ensureSystemDefault(session);
     }
 
+    /**
+     * Give an object another ACL as part of what a lifecycle state does on entry: no CHANGE_PERMISSION check (the
+     * EXECUTE_LIFECYCLE permit was checked by the caller, and changing the ACL is the point of the state). The caller
+     * audits.
+     */
+    public static void setAclInternal(DMSSession session, VersionableObject vo, Acl acl) {
+        vo.setAcl(acl);
+        session.allowOwnershipChange(vo);
+    }
+
     /** The User row of a user name, or null (the principal may be a name that has no user). */
     public static User userNamed(DMSSession session, String name) {
         if (name == null) {

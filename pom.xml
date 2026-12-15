@@ -6,7 +6,7 @@
 
     <groupId>com.hitorro</groupId>
     <artifactId>hitorro-basedms</artifactId>
-    <version>4.4.1</version>
+    <version>4.5.0</version>
     <packaging>jar</packaging>
 
     <name>Hitorro Base DMS</name>
@@ -459,6 +459,12 @@
             <groupId>com.hitorro</groupId>
             <artifactId>hitorro-base</artifactId>
             <version>4.0.0</version>
+        </dependency>
+        <dependency>
+            <!-- same version hitorro-base 4.0.0 brings in; declared because assembly rendering uses it directly -->
+            <groupId>org.apache.pdfbox</groupId>
+            <artifactId>pdfbox</artifactId>
+            <version>3.0.3</version>
         </dependency>
         <dependency>
             <groupId>com.hitorro</groupId>

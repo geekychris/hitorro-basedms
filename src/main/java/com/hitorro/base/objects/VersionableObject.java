@@ -211,6 +211,15 @@ public class VersionableObject extends GuidBaseType implements com.hitorro.util.
     @JoinColumn(name = "acl_id")
     private Acl acl = null;
 
+    /** The lifecycle this object follows, and the state it is in; both null for an object without one. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "lifecycle_id")
+    private Lifecycle lifecycle = null;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "lifecycle_state_id")
+    private LifecycleState lifecycleState = null;
+
     // check-out lock: only changed through CheckoutService
     @Column(name = "lockOwner", length = 80)
     private String lockOwner = null;
@@ -230,6 +239,22 @@ public class VersionableObject extends GuidBaseType implements com.hitorro.util.
     @JoinColumn(name = "owningContainer")
     @org.hibernate.annotations.Fetch(org.hibernate.annotations.FetchMode.SELECT)
     private Container owningContainer = null;
+
+    public Lifecycle getLifecycle() {
+        return lifecycle;
+    }
+
+    public void setLifecycle(Lifecycle lifecycle) {
+        this.lifecycle = lifecycle;
+    }
+
+    public LifecycleState getLifecycleState() {
+        return lifecycleState;
+    }
+
+    public void setLifecycleState(LifecycleState lifecycleState) {
+        this.lifecycleState = lifecycleState;
+    }
 
     public VersionableObject() {
         //this(true);
@@ -586,6 +611,10 @@ public class VersionableObject extends GuidBaseType implements com.hitorro.util.
         // a new version keeps the access rules and the owner of its source; the lock is not inherited
         owner = orig.owner;
         acl = orig.acl;
+        // the lifecycle is kept, the state is not: a new version starts in the first state (DMSSession sets it when the
+        // version is persisted, it needs a session to find the state and to apply what entering it does)
+        lifecycle = orig.lifecycle;
+        lifecycleState = null;
 
         for (Content c : temp) {
             c.incrementRefCount();
@@ -785,6 +814,10 @@ public class VersionableObject extends GuidBaseType implements com.hitorro.util.
     }
 
     private UnlinkReport unlinkAux(com.hitorro.basedms.session.DMSSession session) {
+        // before anything is unlinked or dropped: a version that an assembly or an early-bound row names cannot go
+        com.hitorro.basedms.assembly.AssemblyService.requireNotReferenced(session, this);
+        // the structure of this version goes with it
+        com.hitorro.basedms.containment.ContainmentService.deleteRowsOf(session, this);
         List<VersionableObject> refs = new ArrayList<>(
                 // integrity work on a version the caller was already allowed to delete: it must see every version that
                 // points at this one, whatever its realm
@@ -809,6 +842,10 @@ public class VersionableObject extends GuidBaseType implements com.hitorro.util.
             }
         }
 
+        if (newRoot != null) {
+            // rows that name this tree by its root keep pointing at it
+            com.hitorro.basedms.containment.ContainmentService.rekeyChild(session, canonicalGuid, newRoot.getGuid());
+        }
         for (VersionableObject v : refs) {
             if (sameObject(v.nextVersion, this)) {
                 v.nextVersion = next;

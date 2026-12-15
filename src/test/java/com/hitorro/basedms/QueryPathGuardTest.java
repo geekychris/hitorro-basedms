@@ -25,9 +25,18 @@ class QueryPathGuardTest {
     private static final Path TEST = Path.of("src/test/java");
     private static final Path SPRING_BOOT = Path.of("../hitorro-spring-boot");
 
+    /** file name, reason, file name, reason, ... (Map.of stops at ten entries) */
+    private static Map<String, String> pairs(String... kv) {
+        Map<String, String> m = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < kv.length; i += 2) {
+            m.put(kv[i], kv[i + 1]);
+        }
+        return m;
+    }
+
     /** api -> (file name -> why it may call it) */
     private static final Map<String, Map<String, String>> CORE = Map.of(
-            "createUnsecuredQuery", Map.of(
+            "createUnsecuredQuery", pairs(
                     "DMSSession.java", "defines it",
                     "VersionableObject.java", "unlinkFromVersionTree must see every version that points at the one being deleted",
                     "ApiToken.java", "token lookups: by raw token (the credential itself) and, after an owner/admin check, by user or prefix",
@@ -37,12 +46,21 @@ class QueryPathGuardTest {
                     "AclService.java", "ACL templates are looked up by name for inheritance; the ACL rows are not protected data",
                     "Phase2Migration.java", "looks up the view_audit permission on a system session",
                     "CheckoutService.java", "the lock is taken and released by conditional updates of the lock columns",
-                    "FolderService.java", "folder names are unique among all siblings, visible or not, and a rename rewrites every descendant path"),
-            "withoutAccessFilter", Map.of(
+                    "FolderService.java", "folder names are unique among all siblings, visible or not, and a rename rewrites every descendant path",
+                    "ContainmentService.java", "containment rows and lock owners are structure bookkeeping, checked against the parent the caller may change",
+                    "StructureResolver.java", "resolution reads every row and version so that the order is clear, then judges each node by the caller's level",
+                    "AssemblyService.java", "assembly rows are read whole; each node is judged by the caller's level, and the delete guard must see every reference",
+                    "LifecycleService.java", "lifecycle definitions are configuration, not protected data"),
+            "withoutAccessFilter", pairs(
                     "DMSSession.java", "defines it",
                     "VersionTree.java", "branch children are read whatever the principal may see",
                     "VersionableObject.java", "unlinkFromVersionTree must see every version of the tree",
-                    "AclService.java", "owner lookup for a new object"),
+                    "AclService.java", "owner lookup for a new object",
+                    "ContainmentService.java", "structure edits and cycle checks follow every child, then check the caller's rights on what they touch",
+                    "StructureResolver.java", "resolution walks every node, then judges each by the caller's level",
+                    "AssemblyService.java", "the delete guard and unresolved nodes look at trees the caller may not see, and only count them",
+                    "LifecycleService.java", "lifecycle definitions and states are read whatever the caller may see",
+                    "LifecyclePredicates.java", "the criterion counts children the promoter may not see, and names only the visible ones"),
             "doJdbcWork", Map.of(
                     "DMSSession.java", "defines it (checks for a system session)",
                     "JDBCUtils.java", "opens a system session",

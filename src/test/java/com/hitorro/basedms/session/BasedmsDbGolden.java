@@ -42,17 +42,22 @@ public final class BasedmsDbGolden {
             WorkFlowItem.class, WorkFlowItemEntry.class, OutstandingWorkflowItem.class,
             Acl.class, AclEntry.class, VersionLabel.class, AuditEvent.class,
             com.hitorro.base.objects.Format.class, com.hitorro.base.objects.RenditionPolicy.class, com.hitorro.base.objects.FolderMigrationLog.class,
+            com.hitorro.base.objects.Containment.class, com.hitorro.base.objects.AssemblyNode.class, com.hitorro.base.objects.Lifecycle.class,
+            com.hitorro.base.objects.LifecycleState.class, com.hitorro.base.objects.Assembly.class,
     };
 
     /** Tables added in 4.3.0: ACLs, version labels, the audit trail. Not in the rows 3.1.2 wrote or reads. */
     public static final Set<String> AddedIn430Tables = Set.of("acl", "acl_entry", "version_label", "audit_event",
             // added in 4.4.0: formats, rendition policies and the folder migration log
-            "format", "rendition_policy", "rendition_policy_descriptor", "folder_migration_log");
+            "format", "rendition_policy", "rendition_policy_descriptor", "folder_migration_log",
+            // added in 4.5.0: virtual documents, assemblies, lifecycles
+            "containment", "assembly", "assembly_node", "lifecycle", "lifecycle_state");
     /** Nullable columns added to versionable_object in 4.3.0. */
-    public static final Set<String> AddedIn430VersionableObjectColumns = Set.of("owner_id", "acl_id", "lockowner", "lockdate", "lockmachine");
+    public static final Set<String> AddedIn430VersionableObjectColumns = Set.of("owner_id", "acl_id", "lockowner", "lockdate", "lockmachine",
+            "lifecycle_id", "lifecycle_state_id");
 
     /** Fields added to VersionableObject in 4.3.0 (not part of the 3.1.2 state this dump compares). */
-    public static final Set<String> AddedIn430Fields = Set.of("acl", "owner", "lockOwner", "lockDate", "lockMachine", "takeCurrentOnPersist");
+    public static final Set<String> AddedIn430Fields = Set.of("acl", "owner", "lockOwner", "lockDate", "lockMachine", "takeCurrentOnPersist", "lifecycle", "lifecycleState");
 
     /** Columns whose value is the wall-clock time of the write (differ between any two runs). */
     public static final Set<String> CLOCK_COLUMNS = Set.of("creationdate", "modifieddate", "authoreddate");

@@ -156,7 +156,7 @@ public final class CheckoutService {
 
     // ------------------------------------------------------------------------------------------------
 
-    private static String lockName(DMSSession session) {
+    public static String lockName(DMSSession session) {
         String u = session.getPrincipal().userName();
         return u != null ? u : session.getUser();
     }
