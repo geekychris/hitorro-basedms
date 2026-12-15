@@ -26,6 +26,7 @@ import com.hitorro.base.objects.AclEntry;
 import com.hitorro.base.objects.AuditEvent;
 import com.hitorro.base.objects.FolderMigrationLog;
 import com.hitorro.base.objects.Format;
+import com.hitorro.base.objects.RenditionDescriptor;
 import com.hitorro.base.objects.RenditionPolicy;
 import com.hitorro.base.objects.VersionLabel;
 
@@ -35,7 +36,7 @@ import com.hitorro.base.objects.VersionLabel;
  */
 public final class SupportEntities {
     public static final Class<?>[] ALL = {Acl.class, AclEntry.class, VersionLabel.class, AuditEvent.class,
-            Format.class, RenditionPolicy.class, FolderMigrationLog.class};
+            Format.class, RenditionPolicy.class, RenditionDescriptor.class, FolderMigrationLog.class};
 
     private SupportEntities() {
     }

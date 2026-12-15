@@ -1,5 +1,10 @@
 # Release notes
 
+## 4.4.1
+
+- **Fix: applications failed to start on 4.4.0.** `RenditionPolicy.descriptors` points at `RenditionDescriptor`, which was not registered with the production session factory. Start-up failed with "Association ... targets the type 'RenditionDescriptor' which does not belong to the same persistence unit". The tests build their own session factories, so they missed it. `RenditionDescriptor` is now in `SupportEntities.ALL`, and `HibernateService` no longer adds a class twice when a site also lists it as a persisted type.
+- New `SupportEntitiesTest`: every entity a support entity references must be registered, either as a DMS type or in `SupportEntities.ALL`.
+
 ## 4.4.0 (HITORRO-76, DMS phase 3)
 
 New

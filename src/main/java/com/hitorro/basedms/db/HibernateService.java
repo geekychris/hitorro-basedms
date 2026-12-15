@@ -97,16 +97,22 @@ public class   HibernateService {
         // Use addAnnotatedClass instead of addClass to use JPA annotations instead of XML
         System.out.println("DEBUG: Adding " + persistedTypes.size() + " persisted entity types to Hibernate configuration...");
         boolean hasContentType = false;
+        java.util.Set<Class<?>> added = new java.util.HashSet<>();
         for (com.hitorro.util.typesystem.Type type : persistedTypes) {
             Class<?> implClass = type.getImplementationClass();
             cfg.addAnnotatedClass(implClass);
+            added.add(implClass);
             System.out.println("  - Added entity: " + implClass.getName() + " (Type: " + type.getName() + ")");
             if (implClass.getSimpleName().equals("ContentType")) {
                 hasContentType = true;
             }
         }
+        // entities with no type definition (ACLs, labels, audit, formats, rendition policies and their descriptors);
+        // one a site also lists as a persisted type is not added twice
         for (Class<?> support : SupportEntities.ALL) {
-            cfg.addAnnotatedClass(support);
+            if (added.add(support)) {
+                cfg.addAnnotatedClass(support);
+            }
         }
         System.out.println("DEBUG: All entity types registered. Proceeding to build SessionFactory...");
         System.out.println("DEBUG: ContentType was " + (hasContentType ? "FOUND" : "NOT FOUND") + " in persisted types list!");
