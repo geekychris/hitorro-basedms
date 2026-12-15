@@ -147,8 +147,7 @@ public class QueueUtil {
                 pso.setEffectiveFrom(new Date());
                 pso.setName(jer.getNewEventName());
                 pso.setCollectionId(jer.getCollectionID());
-                ((com.hitorro.basedms.session.DMSSession) session).createUnsecuredQuery("update PersistedSerializedObject p set p.effectiveFrom = :f, p.name = :n,"
-                                + " p.collectionId = :c where p.id = :i")
+                ((com.hitorro.basedms.session.DMSSession) session).createUnsecuredQuery("update PersistedSerializedObject p set p.effectiveFrom = :f, p.name = :n, p.collectionId = :c where p.id = :i")
                         .setParameter("f", pso.getEffectiveFrom())
                         .setParameter("n", pso.getName())
                         .setParameter("c", pso.getCollectionId())
