@@ -1,5 +1,19 @@
 # Release notes
 
+## 4.6.0 (HITORRO-92)
+
+New
+- `RenditionService`: list renditions (primary first, then attached, generated, pending and failed), attach a
+  user-supplied rendition, delete an attached or generated rendition. The primary rendition can never be deleted
+  (`PrimaryRenditionException`); duplicates and deletes of a rendition a pending one depends on are refused
+  (`RenditionConflictException`); an unknown rendition is `NoSuchRenditionException`.
+- `TransformationService`: the target formats reachable from a format or from a content item, derived from the
+  converter graph and filtered by registered formats and installed converters. No hard-coded list.
+- `AssemblyService.listForRoot` (G14): the assemblies of a virtual document, newest first, unreadable ones omitted.
+- `Node` carries the child's binding (current, label or fixed version) in the structure read (G16); only callers
+  who may see the parent's versions get it.
+- `FormatService` reads the registry as the system, so a realm filter no longer hides it from API sessions.
+
 ## 4.4.1
 
 - **Fix: applications failed to start on 4.4.0.** `RenditionPolicy.descriptors` points at `RenditionDescriptor`, which was not registered with the production session factory. Start-up failed with "Association ... targets the type 'RenditionDescriptor' which does not belong to the same persistence unit". The tests build their own session factories, so they missed it. `RenditionDescriptor` is now in `SupportEntities.ALL`, and `HibernateService` no longer adds a class twice when a site also lists it as a persisted type.
