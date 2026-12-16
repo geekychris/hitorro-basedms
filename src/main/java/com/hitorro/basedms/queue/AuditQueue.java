@@ -45,7 +45,8 @@ public final class AuditQueue {
     private final BlockingQueue<AuditEvent> queue;
     private final Object lock = new Object();
     private Thread writer;
-    private volatile int inFlight = 0;
+    /** Events submitted and not yet written (queued, taken by the writer, or being written synchronously). */
+    private final java.util.concurrent.atomic.AtomicInteger outstanding = new java.util.concurrent.atomic.AtomicInteger();
     private volatile long written = 0;
     private volatile long synchronousFallbacks = 0;
     private volatile boolean paused = false;
@@ -65,9 +66,19 @@ public final class AuditQueue {
 
     public void submit(AuditEvent e) {
         ensureWriter();
-        if (!queue.offer(e)) {
-            synchronousFallbacks++;
-            writeBatch(List.of(e));
+        // counted before it is queued, so there is no instant at which an unwritten event is invisible to pending()
+        outstanding.incrementAndGet();
+        boolean queued = false;
+        try {
+            queued = queue.offer(e);
+            if (!queued) {
+                synchronousFallbacks++;
+                writeBatch(List.of(e));
+            }
+        } finally {
+            if (!queued) {
+                outstanding.decrementAndGet();
+            }
         }
     }
 
@@ -85,7 +96,7 @@ public final class AuditQueue {
     }
 
     public int pending() {
-        return queue.size() + inFlight;
+        return outstanding.get();
     }
 
     /** Wait until everything submitted so far is written. */
@@ -124,18 +135,16 @@ public final class AuditQueue {
                 if (first == null) {
                     continue;
                 }
-                inFlight = 1;
                 batch.add(first);
                 queue.drainTo(batch, Batch - 1);
-                inFlight = batch.size();
                 writeBatch(batch);
             } catch (InterruptedException ie) {
                 return;
             } catch (RuntimeException e) {
                 com.hitorro.util.core.Log.dmssession.error("audit queue could not write %s event(s): %s", batch.size(), e.getMessage());
             } finally {
+                outstanding.addAndGet(-batch.size());
                 batch.clear();
-                inFlight = 0;
             }
         }
     }
