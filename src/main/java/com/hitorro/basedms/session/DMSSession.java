@@ -912,6 +912,19 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
         } else {
             m_session.persist(o);
         }
+        invalidateStoreCache(o);
+    }
+
+    /**
+     * HITORRO-84: a written Store makes the JVM-wide store registry stale. Reset it now (sessions without a
+     * transaction never commit) and again after commit, so a reader that reloaded between the flush and the commit
+     * cannot leave pre-commit state cached. A rollback drops the after-commit reset.
+     */
+    private void invalidateStoreCache(Object o) {
+        if (o instanceof com.hitorro.base.objects.Store) {
+            com.hitorro.basedms.StoreUtil.reset();
+            afterCommit(com.hitorro.basedms.StoreUtil::reset);
+        }
     }
 
     /**
@@ -981,6 +994,7 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
             throw new TransientObjectException("update() called on a transient instance: " + o);
         }
         mergeIntoSession(o);
+        invalidateStoreCache(o);
     }
 
     public void flush() {
@@ -997,6 +1011,7 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
         checkWrite(o);
         addToCache(o);
         saveOrUpdateAux(o);
+        invalidateStoreCache(o);
     }
 
     /**
@@ -1317,6 +1332,8 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
         }
         m_session.remove(target);
         markForRemoval(o);
+        invalidateStoreCache(o);
+        invalidateStoreCache(target);
     }
 
     /**

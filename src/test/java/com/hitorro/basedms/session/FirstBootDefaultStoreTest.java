@@ -34,20 +34,14 @@ class FirstBootDefaultStoreTest {
         com.hitorro.util.typesystem.BaseSessionFactory.setFactory(new DMSSessionFactory());
         sf = openDatabase();
         previous = TestSessionFactory.useAsDefault(sf);
-        resetStoreCache();
+        StoreUtil.reset();
     }
 
     @AfterAll
     void close() throws Exception {
-        resetStoreCache();
+        StoreUtil.reset();
         TestSessionFactory.useAsDefault(previous);
         sf.close();
-    }
-
-    private static void resetStoreCache() throws Exception {
-        java.lang.reflect.Field f = StoreUtil.class.getDeclaredField("s_storeCache");
-        f.setAccessible(true);
-        f.set(null, null);
     }
 
     @Test

@@ -35,6 +35,15 @@ import java.util.function.Function;
 public class StoreUtil {
     private static StoreCache s_storeCache = null;
 
+    /**
+     * Drops the cached store registry; the next lookup reloads it from the database. For tests and reconfiguration;
+     * safe to call at any time, also before the first use. DMSSession calls it when a Store is persisted, updated or
+     * deleted.
+     */
+    public static synchronized void reset() {
+        s_storeCache = null;
+    }
+
     public synchronized static Store getDefaultStore() {
         return lookup(StoreCache::getDefaultStore);
     }
