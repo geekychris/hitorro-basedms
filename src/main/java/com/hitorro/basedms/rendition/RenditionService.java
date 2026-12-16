@@ -559,6 +559,94 @@ public final class RenditionService {
         return info(c, false);
     }
 
+    /** Thrown by {@link #replacePrimary} when another user holds the lock (the checkout) on the object. */
+    public static final class LockedByAnotherUserException extends RenditionConflictException {
+        public LockedByAnotherUserException(String owner) {
+            super("the document is checked out by " + owner);
+        }
+    }
+
+    /**
+     * Replaces the bytes of the primary content in place: same content row, same object and version (no new version).
+     * The format is resolved again from the new file's type. Generated (transformed) renditions described the old bytes,
+     * so they are deleted (rows and bytes) and the policy renditions are queued again; renditions the user attached stay.
+     * The principal needs write on the object, and the object must not be locked by somebody else. The new bytes are
+     * written before the row is touched, so a store failure ({@link IOException}) leaves the old content intact.
+     */
+    public static RenditionInfo replacePrimary(DMSSession user, long contentId, String fileName, String mimeType,
+                                               java.io.InputStream in) throws IOException {
+        Content primary = writablePrimary(user, contentId);
+        String guid = ownerGuid(user, contentId);
+        VersionableObject owner = (VersionableObject) user.getObjectFromGuid(guid);
+        if (owner.isLocked() && !java.util.Objects.equals(owner.getLockOwner(), user.getUser())) {
+            throw new LockedByAnotherUserException(owner.getLockOwner());
+        }
+        Format oldFormat = FormatService.resolve(user, primary);
+        String name = fileName == null || fileName.isBlank() ? "content" : fileName;
+        com.hitorro.base.objects.ContentType ct = mimeType == null || mimeType.isBlank() ? null
+                : com.hitorro.basedms.cache.ContentTypeCache.getCache().getContentTypeByMimeType(mimeType);
+        if (ct == null) {
+            ct = com.hitorro.basedms.cache.ContentTypeCache.getCache().getDefault();
+        }
+        // write into a scratch content first; the primary row is only changed once the bytes are safe in the store
+        Content fresh = new Content();
+        fresh.setStoreName(primary.getStoreName());
+        try {
+            if (!fresh.setContent(name, in, ct)) {
+                throw new IOException("the content store could not take the file");
+            }
+        } catch (com.hitorro.util.io.StoreException e) {
+            dropBytes(fresh);
+            throw new IOException(e.getMessage(), e);
+        } catch (IOException | RuntimeException e) {
+            dropBytes(fresh);
+            throw e;
+        }
+        Content old = new Content();   // only to reach the old bytes after the commit
+        old.setStoreName(primary.getStoreName());
+        old.setFileName(primary.getFileName());
+        List<Content> doomed = new ArrayList<>();
+        for (Content r : new ArrayList<>(primary.getRenditions())) {
+            if (r.getRenditionStatus() != null) {
+                doomed.add(r);
+            }
+        }
+        List<Content> doomedBytes = new ArrayList<>();
+        for (Content r : doomed) {
+            Content b = new Content();
+            b.setStoreName(r.getStoreName());
+            b.setFileName(r.getFileName());
+            doomedBytes.add(b);
+            primary.getRenditions().remove(r);
+            user.delete(r);
+        }
+        primary.setFileName(fresh.getFileName());
+        primary.setOriginalFileName(name);
+        primary.setContentSize(fresh.getContentSize());
+        primary.setContentType(ct);
+        primary.setFormat(null);
+        Format format = FormatService.resolve(user, primary);
+        AuditService.record(user, AuditEvent.PrimaryReplace, owner, Map.of("oldFormat", String.valueOf(oldFormat == null ? null : oldFormat.getName()),
+                "newFormat", String.valueOf(format == null ? null : format.getName()), "file", name));
+        user.commit();
+        for (Content b : doomedBytes) {
+            dropBytes(b);
+        }
+        dropBytes(old);
+        onVersionPersisted(user, guid, false);   // queues the policy renditions again; never throws
+        return info(primary, true);
+    }
+
+    private static void dropBytes(Content c) {
+        try {
+            if (c.getFileName() != null) {
+                c.delete();
+            }
+        } catch (IOException | RuntimeException e) {
+            Log.util.error("the old file %s was not removed: %s", c.getFileName(), e.getMessage());
+        }
+    }
+
     /**
      * Deletes an attached or generated rendition (bytes and row). The primary is never deleted: its format, or no format
      * match other than the primary, is {@link PrimaryRenditionException}. The principal needs write on the object. A

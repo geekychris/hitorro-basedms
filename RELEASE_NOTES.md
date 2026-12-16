@@ -1,5 +1,14 @@
 # Release notes
 
+## 4.7.0 (HITORRO-98)
+
+New
+- `RenditionService.replacePrimary`: replaces the bytes of the primary content in place (same object, same version, no
+  new version). The format is resolved again; generated renditions are deleted and queued again by the policies,
+  attached ones stay. Needs write; refused with `LockedByAnotherUserException` (a `RenditionConflictException`) when
+  another user holds the checkout. The new bytes are stored before the row changes, so a store failure keeps the old
+  content. Audited as `AuditEvent.PrimaryReplace`.
+
 ## 4.6.0 (HITORRO-92)
 
 New
