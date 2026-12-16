@@ -585,8 +585,10 @@ public final class RenditionService {
         String name = fileName == null || fileName.isBlank() ? "content" : fileName;
         com.hitorro.base.objects.ContentType ct = mimeType == null || mimeType.isBlank() ? null
                 : com.hitorro.basedms.cache.ContentTypeCache.getCache().getContentTypeByMimeType(mimeType);
-        if (ct == null) {
-            ct = com.hitorro.basedms.cache.ContentTypeCache.getCache().getDefault();
+        if (ct == null || "application/octet-stream".equalsIgnoreCase(ct.getMimeType())) {
+            // an unknown or generic declared type (a desktop client sends none): the file name says what it is
+            com.hitorro.base.objects.ContentType byName = com.hitorro.basedms.cache.ContentTypeCache.getCache().getTypeFromFileWithDefault(name);
+            ct = byName != null ? byName : (ct != null ? ct : com.hitorro.basedms.cache.ContentTypeCache.getCache().getDefault());
         }
         // write into a scratch content first; the primary row is only changed once the bytes are safe in the store
         Content fresh = new Content();
