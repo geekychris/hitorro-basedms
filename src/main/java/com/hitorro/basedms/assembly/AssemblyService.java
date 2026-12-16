@@ -52,6 +52,7 @@ import java.util.function.Consumer;
 public final class AssemblyService {
     private static final String NodesOf = "select n from AssemblyNode n left join fetch n.resolvedVersion left join fetch n.parentNode where n.assembly = :a";
     private static final String AssembliesByRoot = "select a from Assembly a where a.rootVersion = :v";
+    private static final String AssembliesOfTree = "select a from Assembly a join a.rootVersion r where r.canonicalGuid = :g order by a.createdAt desc, a.id desc";
     private static final String AssembliesByNode = "select a from Assembly a where a.id in (select n.assembly.id from AssemblyNode n where n.resolvedVersion = :v)";
     private static final String ParentsByBinding = "select p from VersionableObject p where p.id in (select c.parent.id from Containment c where c.boundVersion = :v and c.parent <> :v)";
 
@@ -172,6 +173,23 @@ public final class AssemblyService {
     public static Assembly find(DMSSession session, String guid) {
         Object o = session.getObjectFromGuid(guid);
         return o instanceof Assembly a && session.hasLevel(a, AclLevel.BROWSE) ? a : null;
+    }
+
+    /**
+     * The assemblies taken of a virtual document (of any of its versions), newest first. Only those the reader may
+     * browse are returned; the rest are left out without a trace.
+     */
+    public static List<Assembly> listForRoot(DMSSession session, VersionableObject root) {
+        session.requireLevel(root, AclLevel.BROWSE);
+        List<Assembly> all = session.withoutAccessFilter(() -> session.createUnsecuredQuery(AssembliesOfTree, Assembly.class)
+                .setParameter("g", root.getCanonicalGuid()).list());
+        List<Assembly> out = new ArrayList<>();
+        for (Assembly a : all) {
+            if (session.hasLevel(a, AclLevel.BROWSE)) {
+                out.add(a);
+            }
+        }
+        return out;
     }
 
     /** The assembly and its tree; every node is judged by the reader's access at the moment of reading. */
