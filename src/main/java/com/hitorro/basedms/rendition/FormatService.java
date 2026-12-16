@@ -42,6 +42,29 @@ public final class FormatService {
         return l.isEmpty() ? null : l.get(0);
     }
 
+    /**
+     * The format of that name read as the system. The registry is not protected data, but a principal's session can carry
+     * a realm filter that hides it; callers that only need the name or the MIME type use this. The result is detached.
+     */
+    public static Format findAsSystem(String name) {
+        DMSSession s = ((com.hitorro.basedms.session.DMSSessionFactory) com.hitorro.basedms.session.DMSSessionFactory.getFactory()).getSystemSession();
+        try {
+            return find(s, name);
+        } finally {
+            com.hitorro.basedms.session.DMSSessionFactory.getFactory().rollbackClose(s);
+        }
+    }
+
+    /** {@link #forMime} read as the system (see {@link #findAsSystem}). */
+    public static Format forMimeAsSystem(String mimeType) {
+        DMSSession s = ((com.hitorro.basedms.session.DMSSessionFactory) com.hitorro.basedms.session.DMSSessionFactory.getFactory()).getSystemSession();
+        try {
+            return forMime(s, mimeType);
+        } finally {
+            com.hitorro.basedms.session.DMSSessionFactory.getFactory().rollbackClose(s);
+        }
+    }
+
     public static List<Format> all(DMSSession s) {
         return s.createQuery("from Format f order by f.name", Format.class).list();
     }

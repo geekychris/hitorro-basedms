@@ -514,7 +514,7 @@ public final class RenditionService {
     public static RenditionInfo attachRendition(DMSSession user, long contentId, String formatName, String modifier, String fileName,
                                                 String mimeType, java.io.InputStream in) throws IOException {
         Content primary = writablePrimary(user, contentId);
-        Format format = FormatService.find(user, formatName);
+        Format format = FormatService.findAsSystem(formatName);
         if (format == null) {
             throw new IllegalArgumentException("unknown format " + formatName);
         }
@@ -566,7 +566,7 @@ public final class RenditionService {
      */
     public static void deleteRendition(DMSSession user, long contentId, String formatName, String modifier) {
         Content primary = writablePrimary(user, contentId);
-        Format format = FormatService.find(user, formatName);
+        Format format = FormatService.findAsSystem(formatName);
         if (format == null) {
             throw new NoSuchRenditionException();
         }

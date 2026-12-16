@@ -57,7 +57,7 @@ public final class TransformationService {
 
     /** The targets for a format, or null when the registry has no such format. */
     public static List<Transformation> forFormat(DMSSession s, String formatName) {
-        Format source = FormatService.find(s, formatName);
+        Format source = FormatService.findAsSystem(formatName);
         return source == null ? null : from(s, source.getMimeType());
     }
 
@@ -101,7 +101,7 @@ public final class TransformationService {
         }
         Set<String> seen = new HashSet<>();
         for (String mime : order) {
-            Format target = FormatService.forMime(s, mime);
+            Format target = FormatService.forMimeAsSystem(mime);
             if (target == null || !seen.add(target.getName())) {
                 continue;
             }
