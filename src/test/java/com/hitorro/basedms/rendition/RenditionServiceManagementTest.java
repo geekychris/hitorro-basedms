@@ -124,6 +124,7 @@ class RenditionServiceManagementTest extends RenditionTestBase {
         assertEquals(5, info.size());
         Content c = RenditionService.openRenditionOfContent(as(CAROL), id, "txt", null);
         assertNotNull(c, "an attached rendition has no status and opens as it is");
+        assertEquals(RenditionService.Status.READY, RenditionService.requestRenditionOfContent(as(CAROL), id, "txt", null).status());
         assertEquals("hello", new String(c.getContent().readAllBytes(), StandardCharsets.UTF_8));
         assertTrue(RenditionService.listRenditions(as(CAROL), id).stream().anyMatch(r -> "txt".equals(r.format()) && "uploaded".equals(r.origin())));
     }

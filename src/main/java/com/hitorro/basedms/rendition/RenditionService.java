@@ -451,10 +451,7 @@ public final class RenditionService {
     public static final String OriginUploaded = "uploaded", OriginTransformed = "transformed";
 
     private static RenditionInfo info(Content c, boolean primary) {
-        String status = "ready";
-        if (c.getRenditionStatus() != null) {
-            status = resultOf(c).status().name().toLowerCase(Locale.ROOT);
-        }
+        String status = resultOf(c).status().name().toLowerCase(Locale.ROOT);
         String format = c.getFormat() == null ? null : c.getFormat().getName();
         String mime = c.getFormat() != null && c.getFormat().getMimeType() != null ? c.getFormat().getMimeType() : FormatService.mimeOf(c);
         return new RenditionInfo(c.getId(), format, mime, blankToNull(c.getPageModifier()), c.getContentSize(), c.getCreationDate(), primary,
@@ -636,8 +633,8 @@ public final class RenditionService {
         String st = row.getRenditionStatus();
         int attempts = row.getRenditionAttempts();
         Status status;
-        if (Content.RenditionReady.equals(st)) {
-            status = Status.READY;
+        if (st == null || Content.RenditionReady.equals(st)) {
+            status = Status.READY;   // no status: an attached file, nothing generated it
         } else if (Content.RenditionFailed.equals(st) && (attempts == 0 || attempts > MaxRetries)) {
             status = Status.FAILED;   // cannot be made at all, or out of retries
         } else {
