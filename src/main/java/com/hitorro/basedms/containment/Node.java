@@ -50,11 +50,18 @@ public final class Node {
     private final String nodeName;
     private final String reason;
     private final boolean contentAvailable;
+    private final Binding binding;
     private boolean truncated;
     private final List<Node> children = new ArrayList<>();
 
     public Node(String path, Long containmentId, int orderNo, State state, String nodeKey, VersionableObject version,
          String childCanonicalGuid, String nodeName, String reason, boolean contentAvailable) {
+        this(path, containmentId, orderNo, state, nodeKey, version, childCanonicalGuid, nodeName, reason, contentAvailable, null);
+    }
+
+    public Node(String path, Long containmentId, int orderNo, State state, String nodeKey, VersionableObject version,
+         String childCanonicalGuid, String nodeName, String reason, boolean contentAvailable, Binding binding) {
+        this.binding = binding;
         this.path = path;
         this.containmentId = containmentId;
         this.orderNo = orderNo;
@@ -116,6 +123,14 @@ public final class Node {
     /** True when the caller may read the content of the version (READ or more), false at BROWSE only. */
     public boolean contentAvailable() {
         return contentAvailable;
+    }
+
+    /**
+     * How the row picks its child's version (late = CURRENT or the assembly label, a label, or a fixed version); null for
+     * the root, for a hidden node (it tells nothing but its position) and for a node of a snapshot.
+     */
+    public Binding binding() {
+        return binding;
     }
 
     /** True when the structure below this node was not walked because of the depth limit. */

@@ -154,18 +154,25 @@ public final class StructureResolver {
                     return new Item(Node.hidden(path, c.getId(), c.getOrderNo(), c.getNodeKey()), null, null, null);
                 }
                 return new Item(new Node(path, c.getId(), c.getOrderNo(), Node.State.UNRESOLVED, c.getNodeKey(), null, guid,
-                        c.getNodeName(), reason, false), null, null, null);
+                        c.getNodeName(), reason, false, bindingOf(c)), null, null, null);
             }
             AclLevel level = session.effectiveLevel(v);
             if (!level.atLeast(AclLevel.BROWSE)) {
                 return new Item(Node.hidden(path, c.getId(), c.getOrderNo(), c.getNodeKey()), null, null, null);
             }
             Node n = new Node(path, c.getId(), c.getOrderNo(), Node.State.RESOLVED, c.getNodeKey(), v, guid, c.getNodeName(), null,
-                    level.atLeast(AclLevel.READ));
+                    level.atLeast(AclLevel.READ), bindingOf(c));
             Set<String> anc = new LinkedHashSet<>(parent.ancestors());
             anc.add(guid);
             String passDown = c.isUseNodeLabel() && c.getBindingLabel() != null ? c.getBindingLabel() : parent.label();
             return new Item(n, v, anc, passDown);
+        }
+
+        private static Binding bindingOf(Containment c) {
+            if (c.getBoundVersion() != null) {
+                return Binding.version(c.getBoundVersion());
+            }
+            return c.getBindingLabel() != null ? Binding.label(c.getBindingLabel()) : Binding.late();
         }
 
         private boolean canBrowseTree(String canonicalGuid) {

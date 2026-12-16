@@ -43,6 +43,7 @@ public class AuditEvent {
             AclChange = "acl-change", OwnerChange = "owner-change",
             Move = "move", Link = "link", Unlink = "unlink", Rename = "rename",
             RenditionReady = "rendition-ready", RenditionFailed = "rendition-failed",
+            RenditionAttach = "rendition-attach", RenditionDelete = "rendition-delete",
             ContainmentAdd = "containment-add", ContainmentRemove = "containment-remove",
             ContainmentReorder = "containment-reorder", ContainmentRebind = "containment-rebind",
             AssemblySnapshot = "assembly-snapshot", AssemblyRender = "assembly-render", AssemblyUnfreeze = "assembly-unfreeze",

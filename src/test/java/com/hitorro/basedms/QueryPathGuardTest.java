@@ -82,6 +82,7 @@ class QueryPathGuardTest {
                     Map.entry("PasswordMigration.java", "schema/data migration"),
                     Map.entry("AuditQueue.java", "writes queued read-content audit events"),
                     Map.entry("RenditionService.java", "renditions are made and their status written by the system after a commit, and an on-demand request is queued as the system once the caller's READ was checked"),
+                    Map.entry("FormatService.java", "the format registry is not protected data; an API session's realm filter hid it, so lookups that only need a name or a MIME type read it as the system"),
                     Map.entry("Phase2Migration.java", "phase 2 data migration"),
                     Map.entry("FolderMigration.java", "phase 3 folder migration"),
                     Map.entry("FormatBackfillCommand.java", "operator command that sets the format of contents"),

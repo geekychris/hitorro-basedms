@@ -435,13 +435,180 @@ public final class RenditionService {
         return requestRendition(user, ownerGuid(user, contentId), formatName, modifier);
     }
 
+
+    // ---- rendition management (list, attach, delete, transform)
+
+    /**
+     * One rendition of a content as a client sees it. The primary (the uploaded file) comes first. {@code origin} is
+     * {@code uploaded} for the primary and for an attached file, {@code transformed} for what a converter made; it is
+     * derived (an attached row has no rendition status), nothing is stored for it. {@code status} is ready, pending or
+     * failed; {@code error} is the stored converter message, which callers must not show to clients.
+     */
+    public record RenditionInfo(Long contentId, String format, String mimeType, String modifier, long size, java.util.Date created,
+                                boolean primary, String origin, String status, String error) {
+    }
+
+    public static final String OriginUploaded = "uploaded", OriginTransformed = "transformed";
+
+    private static RenditionInfo info(Content c, boolean primary) {
+        String status = resultOf(c).status().name().toLowerCase(Locale.ROOT);
+        String format = c.getFormat() == null ? null : c.getFormat().getName();
+        String mime = c.getFormat() != null && c.getFormat().getMimeType() != null ? c.getFormat().getMimeType() : FormatService.mimeOf(c);
+        return new RenditionInfo(c.getId(), format, mime, blankToNull(c.getPageModifier()), c.getContentSize(), c.getCreationDate(), primary,
+                primary || c.getRenditionStatus() == null ? OriginUploaded : OriginTransformed, status, c.getRenditionError());
+    }
+
+    /** The owner object (newest version) of a content, for a principal who may read it; its primary content is the row asked for. */
+    private static VersionableObject ownerOf(DMSSession user, long contentId) {
+        String guid = ownerGuid(user, contentId);
+        VersionableObject vo = (VersionableObject) user.getObjectFromGuid(guid);
+        if (vo == null) {
+            throw new AccessDeniedException("read access is required");
+        }
+        return vo;
+    }
+
+    /**
+     * The renditions of a content: the primary first, then every attached or generated one (pending and failed ones with
+     * their status). The principal needs read on the content.
+     */
+    public static List<RenditionInfo> listRenditions(DMSSession user, long contentId) {
+        VersionableObject vo = ownerOf(user, contentId);
+        Content primary = primaryContent(vo);
+        if (primary == null || !java.util.Objects.equals(primary.getId(), contentId)) {
+            primary = (Content) user.getSingleObjectById(Content.class, contentId);
+        }
+        List<RenditionInfo> out = new ArrayList<>();
+        out.add(info(primary, true));
+        List<Content> rows = new ArrayList<>(primary.getRenditions());
+        rows.sort(java.util.Comparator.comparing((Content c) -> c.getId() == null ? Long.MAX_VALUE : c.getId()));
+        for (Content c : rows) {
+            if (c.getFormat() != null) {
+                out.add(info(c, false));
+            }
+        }
+        return out;
+    }
+
+    /** The primary content the principal may write: unknown or unreadable is {@link AccessDeniedException} (404 upstream), read only is {@link ForbiddenToWriteException}. */
+    public static final class ForbiddenToWriteException extends AccessDeniedException {
+        public ForbiddenToWriteException() {
+            super("write access is required");
+        }
+    }
+
+    private static Content writablePrimary(DMSSession user, long contentId) {
+        VersionableObject vo = ownerOf(user, contentId);
+        if (!user.canWrite(vo)) {
+            throw new ForbiddenToWriteException();
+        }
+        Content primary = (Content) user.getSingleObjectById(Content.class, contentId);
+        return primary;
+    }
+
+    /**
+     * Attaches a file the user made (a PDF, a translation) as a rendition of the content. The format has to be in the
+     * registry; the same format and modifier cannot be attached twice (delete first), and the primary's own format
+     * (without a modifier) is the primary already. The principal needs write on the object.
+     */
+    public static RenditionInfo attachRendition(DMSSession user, long contentId, String formatName, String modifier, String fileName,
+                                                String mimeType, java.io.InputStream in) throws IOException {
+        Content primary = writablePrimary(user, contentId);
+        Format format = FormatService.findAsSystem(formatName);
+        if (format == null) {
+            throw new IllegalArgumentException("unknown format " + formatName);
+        }
+        String mod = blankToNull(modifier);
+        if (mod != null && !mod.matches("[A-Za-z0-9_]{1,40}")) {
+            throw new IllegalArgumentException("not a modifier: " + modifier);
+        }
+        Format own = FormatService.resolve(user, primary);
+        if (mod == null && own != null && own.getName().equalsIgnoreCase(format.getName())) {
+            throw new RenditionConflictException("that is the format of the primary rendition");
+        }
+        if (find(primary, format, mod) != null) {
+            throw new RenditionConflictException();
+        }
+        com.hitorro.base.objects.ContentType ct = com.hitorro.basedms.cache.ContentTypeCache.getCache()
+                .getContentTypeByMimeType(mimeType == null || mimeType.isBlank() ? format.getMimeType() : mimeType);
+        if (ct == null) {
+            ct = com.hitorro.basedms.cache.ContentTypeCache.getCache().getDefault();
+        }
+        Content c = new Content();
+        if (c.getGuid() == null) {
+            c.setGuid(com.hitorro.util.typesystem.TypeManager.getTypeManager().getTypeForClass(Content.class).getName() + ":" + UUID.randomUUID());
+        }
+        c.setStoreName(primary.getStoreName());
+        c.setParentRendition(primary);
+        c.setFormat(format);
+        c.setPageModifier(mod);
+        String name = fileName == null || fileName.isBlank() ? "rendition." + (format.getExtension() != null ? format.getExtension() : format.getName()) : fileName;
+        try {
+            if (!c.setContent(name, in, ct)) {
+                throw new IOException("the content store could not take the file");
+            }
+        } catch (com.hitorro.util.io.StoreException e) {
+            throw new IOException(e.getMessage(), e);
+        }
+        primary.getRenditions().add(c);
+        user.persist(c);
+        user.flushSupport();
+        VersionableObject owner = (VersionableObject) user.getObjectFromGuid(ownerGuid(user, contentId));
+        AuditService.record(user, AuditEvent.RenditionAttach, owner, Map.of("format", format.getName(), "modifier", String.valueOf(mod)));
+        user.commit();
+        return info(c, false);
+    }
+
+    /**
+     * Deletes an attached or generated rendition (bytes and row). The primary is never deleted: its format, or no format
+     * match other than the primary, is {@link PrimaryRenditionException}. The principal needs write on the object. A
+     * pending rendition whose job runs later finds the row gone and ends.
+     */
+    public static void deleteRendition(DMSSession user, long contentId, String formatName, String modifier) {
+        Content primary = writablePrimary(user, contentId);
+        Format format = FormatService.findAsSystem(formatName);
+        if (format == null) {
+            throw new NoSuchRenditionException();
+        }
+        String mod = blankToNull(modifier);
+        Content row = find(primary, format, mod);
+        if (row == null) {
+            Format own = FormatService.resolve(user, primary);
+            if (mod == null && own != null && own.getName().equalsIgnoreCase(format.getName())) {
+                throw new PrimaryRenditionException();
+            }
+            throw new NoSuchRenditionException();
+        }
+        if (row == primary || row.getParentRendition() == null || java.util.Objects.equals(row.getId(), primary.getId())) {
+            throw new PrimaryRenditionException();
+        }
+        VersionableObject owner = (VersionableObject) user.getObjectFromGuid(ownerGuid(user, contentId));
+        try {
+            row.delete();   // the bytes (a file store); a row that was never written has none
+        } catch (IOException | RuntimeException e) {
+            Log.util.error("the file of rendition %s was not removed: %s", row.getId(), e.getMessage());
+        }
+        primary.getRenditions().remove(row);
+        user.delete(row);
+        AuditService.record(user, AuditEvent.RenditionDelete, owner, Map.of("format", format.getName(), "modifier", String.valueOf(mod)));
+        user.commit();
+    }
+
+    /**
+     * Asks for a transformation of the content: the explicit form of {@link #requestRenditionOfContent} (same access, the
+     * same queueing and the same dedup: asking again while it is pending queues nothing more).
+     */
+    public static Result transform(DMSSession user, long contentId, String formatName, String modifier) {
+        return requestRenditionOfContent(user, contentId, formatName, modifier);
+    }
+
     /** {@link #openRendition} for the content a client knows by id; null when the rendition is not ready. */
     public static Content openRenditionOfContent(DMSSession user, long contentId, String formatName, String modifier) {
         return openRendition(user, ownerGuid(user, contentId), formatName, modifier);
     }
 
     /** The guid of the newest object that owns an original content the principal may read. */
-    private static String ownerGuid(DMSSession user, long contentId) {
+    static String ownerGuid(DMSSession user, long contentId) {
         Content c = (Content) user.getSingleObjectById(Content.class, contentId);
         if (c == null || !user.canReadContent(c)) {
             throw new AccessDeniedException("read access is required");
@@ -466,8 +633,8 @@ public final class RenditionService {
         String st = row.getRenditionStatus();
         int attempts = row.getRenditionAttempts();
         Status status;
-        if (Content.RenditionReady.equals(st)) {
-            status = Status.READY;
+        if (st == null || Content.RenditionReady.equals(st)) {
+            status = Status.READY;   // no status: an attached file, nothing generated it
         } else if (Content.RenditionFailed.equals(st) && (attempts == 0 || attempts > MaxRetries)) {
             status = Status.FAILED;   // cannot be made at all, or out of retries
         } else {
@@ -491,7 +658,8 @@ public final class RenditionService {
         }
         Format f = FormatService.find(user, formatName);
         Content row = f == null ? null : find(primary, f, modifier);
-        if (row == null || !Content.RenditionReady.equals(row.getRenditionStatus())) {
+        // an attached rendition has no status (nothing generated it): it is ready as it is
+        if (row == null || (row.getRenditionStatus() != null && !Content.RenditionReady.equals(row.getRenditionStatus()))) {
             return null;
         }
         if (!user.canReadContent(row)) {
