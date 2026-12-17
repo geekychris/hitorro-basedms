@@ -1,5 +1,23 @@
 # Release notes
 
+## 4.8.0 (HITORRO-102)
+
+New
+- `com.hitorro.basedms.search`: full-text and attribute search. `SearchService.search(session, SearchRequest)` finds
+  documents, folders and containers by the words in their title, name, note and the extracted text of their primary
+  content (txt, html, docx, pdf; the PDF rendition when the primary has no text), with filters for type, folder
+  subtree, owner, creator, created and modified range, label, mime type, format and checked-out-by (all ANDed), sort by
+  relevance, modified or title, and paging. Each `SearchHit` has the object, an HTML-safe snippet with `<mark>` around
+  the match, and the folder path.
+- Access is exactly that of a listing: Lucene only proposes candidates, and every candidate is checked against the
+  database with the caller's session. Hidden hits are neither returned nor counted.
+- `SearchIndex` (Lucene 9.12; in memory, or in a directory with `SearchIndex.configure(path)`), `SearchIndexer.install()`
+  to keep it current after commit, `SearchIndexer.reindexAll()` to rebuild it. Nothing is indexed until `install()` is
+  called, and a failing index never fails or rolls back a mutation.
+- `DMSSession.searchDirty` / `setSearchHook`: the post-commit hook the mutations use (new versions, check-in, lock,
+  labels, owner, ACL, patches, renditions, move, link, delete).
+- New dependencies declared: `lucene-core` and `lucene-analysis-common` 9.12.0 (already present transitively).
+
 ## 4.7.0 (HITORRO-98)
 
 New

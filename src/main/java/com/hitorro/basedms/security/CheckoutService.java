@@ -66,6 +66,7 @@ public final class CheckoutService {
         }
         version.applyLock(me, now, machine);
         session.markLockPersisted(version);
+        session.searchDirty(version.getGuid());
         AuditService.record(session, AuditEvent.Checkout, version, machine == null ? null : Map.of("machine", machine));
     }
 
@@ -180,12 +181,14 @@ public final class CheckoutService {
         session.setLock(version.getId(), null, null, null);
         version.applyLock(null, null, null);
         session.markLockPersisted(version);
+        session.searchDirty(version.getGuid());
     }
 
     private static void lockTo(DMSSession session, VersionableObject version, String owner, Date date, String machine) {
         session.setLock(version.getId(), owner, date, machine);
         version.applyLock(owner, date, machine);
         session.markLockPersisted(version);
+        session.searchDirty(version.getGuid());
     }
 
     private static void writeContent(DMSSession session, VersionableObject target, ContentWriter writer) {

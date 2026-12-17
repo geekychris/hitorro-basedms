@@ -121,6 +121,60 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
         void versionPersisted(DMSSession session, String guid, boolean newVersion);
     }
 
+    /**
+     * Told, after commit, which objects a session changed and which folder subtrees it moved, so a search index can
+     * follow. Installed by the search indexer; never called for a rolled back transaction.
+     */
+    public interface SearchHook {
+        void changed(java.util.Set<String> guids, java.util.Set<String> subtrees);
+    }
+
+    private static volatile SearchHook searchHook;
+
+    public static void setSearchHook(SearchHook hook) {
+        searchHook = hook;
+    }
+
+    private final java.util.Set<String> searchDirty = new java.util.LinkedHashSet<>();
+    private final java.util.Set<String> searchDirtySubtrees = new java.util.LinkedHashSet<>();
+
+    /** Marks an object whose indexed text or attributes changed in this transaction: it is re-indexed after commit. */
+    public void searchDirty(String guid) {
+        if (guid != null && searchHook != null) {
+            queueSearchWork(() -> searchDirty.add(guid));
+        }
+    }
+
+    /** Marks a folder whose subtree moved or was renamed: the folder and everything below it is re-indexed after commit. */
+    public void searchDirtySubtree(String folderGuid) {
+        if (folderGuid != null && searchHook != null) {
+            queueSearchWork(() -> searchDirtySubtrees.add(folderGuid));
+        }
+    }
+
+    private void queueSearchWork(Runnable add) {
+        boolean first = searchDirty.isEmpty() && searchDirtySubtrees.isEmpty();
+        add.run();
+        if (first) {
+            afterCommit(this::flushSearchDirty);
+        }
+    }
+
+    private void flushSearchDirty() {
+        java.util.Set<String> guids = new java.util.LinkedHashSet<>(searchDirty);
+        java.util.Set<String> subtrees = new java.util.LinkedHashSet<>(searchDirtySubtrees);
+        searchDirty.clear();
+        searchDirtySubtrees.clear();
+        SearchHook hook = searchHook;
+        if (hook != null && !(guids.isEmpty() && subtrees.isEmpty())) {
+            try {
+                hook.changed(guids, subtrees);
+            } catch (RuntimeException | LinkageError e) {
+                Log.dmssession.error("search index update failed: %s", e.getMessage());
+            }
+        }
+    }
+
     private static final List<VersionListener> versionListeners = new java.util.concurrent.CopyOnWriteArrayList<>();
 
     public static void addVersionListener(VersionListener l) {
@@ -597,6 +651,7 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
         String before = vo.getAcl() == null ? null : vo.getAcl().getName();
         vo.setAcl(acl);
         authorizedOwnership.add(vo);
+        searchDirty(vo.getGuid());
         AuditService.record(this, AuditEvent.AclChange, vo, java.util.Map.of("from", String.valueOf(before),
                 "to", acl == null ? "null" : acl.getName()));
     }
@@ -614,6 +669,7 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
         String before = vo.getOwner() == null ? null : vo.getOwner().getName();
         vo.setOwner(owner);
         authorizedOwnership.add(vo);
+        searchDirty(vo.getGuid());
         AuditService.record(this, AuditEvent.OwnerChange, vo, java.util.Map.of("from", String.valueOf(before),
                 "to", owner == null ? "null" : owner.getName()));
     }
@@ -956,6 +1012,12 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
                 }
             });
             m_session.persist(vo);
+            if (!(vo instanceof User)) {
+                searchDirty(vo.getGuid());
+                if (newVersion) {
+                    searchDirty(parent.getGuid());   // no longer the head
+                }
+            }
             if (!versionListeners.isEmpty() && !(vo instanceof User)) {
                 String persistedGuid = vo.getGuid();
                 afterCommit(() -> versionListeners.forEach(l -> l.versionPersisted(this, persistedGuid, newVersion)));
@@ -995,6 +1057,9 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
         }
         mergeIntoSession(o);
         invalidateStoreCache(o);
+        if (o instanceof VersionableObject vo) {
+            searchDirty(vo.getGuid());
+        }
     }
 
     public void flush() {
@@ -1329,6 +1394,10 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
                 details.put("currentMovedTo", report.newCurrent().getVersionLabel());
             }
             AuditService.record(this, AuditEvent.Delete, vo, details);
+            searchDirty(vo.getGuid());
+            for (VersionableObject changed : report.changed()) {
+                searchDirty(changed.getGuid());   // a version that became the head, labels that moved
+            }
         }
         m_session.remove(target);
         markForRemoval(o);
@@ -1629,6 +1698,8 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
 
     public void rollback() {
         afterCommit.clear();
+        searchDirty.clear();
+        searchDirtySubtrees.clear();
         authorizedOwnership.clear();
         updateAudited.clear();
         //TODO UPDATE
