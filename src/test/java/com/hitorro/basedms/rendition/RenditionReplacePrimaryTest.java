@@ -18,6 +18,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Date;
 import java.util.List;
@@ -168,5 +169,43 @@ class RenditionReplacePrimaryTest extends RenditionTestBase {
         assertEquals(1, events.size());
         String detail = String.valueOf(events.get(0).getDetails());
         assertTrue(detail.contains("docx") && detail.contains("txt"), detail);
+    }
+
+    private void pointPrimaryAt(long id, String rel) {
+        DMSSession s = system();
+        s.createUnsecuredQuery("update Content c set c.fileName = :f where c.id = :i").setParameter("f", rel).setParameter("i", id).executeUpdate();
+        s.commit();
+    }
+
+    /** HITORRO-106: the old bytes are removed after the commit. */
+    @Test
+    void oldBytesAreRemovedAfterCommit() throws Exception {
+        String g = docWithAcl(AclLevel.WRITE);
+        long id = primaryIdOf(g);
+        Path old = storeDir.resolve("old/p.bin");
+        Files.createDirectories(old.getParent());
+        Files.writeString(old, "old");
+        pointPrimaryAt(id, "old/p.bin");
+        RenditionService.replacePrimary(as(CAROL), id, "new.txt", "text/plain", bytes("brand new"));
+        assertFalse(Files.exists(old));
+    }
+
+    /** HITORRO-106: a file that cannot be removed does not fail the call; it is kept for a retry. */
+    @Test
+    void failingByteDeleteDoesNotFailTheCall() throws Exception {
+        String g = docWithAcl(AclLevel.WRITE);
+        long id = primaryIdOf(g);
+        Path old = storeDir.resolve("old/stuck.bin");
+        Files.createDirectories(old);
+        Files.writeString(old.resolve("child"), "x");
+        pointPrimaryAt(id, "old/stuck.bin");
+        RenditionService.RenditionInfo info = RenditionService.replacePrimary(as(CAROL), id, "new.txt", "text/plain", bytes("brand new"));
+        assertEquals(9, info.size());
+        assertTrue(Files.exists(old), "still there");
+        Long pending = system().createUnsecuredQuery("select count(p) from PendingFileDelete p where p.fileName = 'old/stuck.bin'", Long.class).uniqueResult();
+        assertEquals(1L, pending);
+        Files.delete(old.resolve("child"));
+        com.hitorro.basedms.files.FileReaper.retryPending();
+        assertFalse(Files.exists(old));
     }
 }

@@ -50,6 +50,13 @@ hitorro-basedms/
 - Upgrade from 4.3.0: `FolderMigration` runs at start-up (`-Dhitorro.dms.migrate-phase3=false` turns it off);
   its decisions are in the table `folder_migration_log`. Run `format.backfill` once to give existing contents a format.
 
+## Deleting files and the orphan sweep (4.9.0)
+
+Deleting documents, versions and renditions deletes their files in File stores after the commit (a failure is recorded
+and retried; a blob shared by several rows is kept until the last reference goes). `OrphanSweep.run(adminSession,
+delete)` reports, and on request removes, files nothing references: admin only, dry run by default, files younger than
+an hour skipped. See [docs/file-deletion-and-orphan-sweep.md](docs/file-deletion-and-orphan-sweep.md).
+
 ## Storage backends
 
 The DMS resolves each `Content` to a physical bytes-source via its

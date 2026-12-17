@@ -30,6 +30,7 @@ import com.hitorro.base.objects.Lifecycle;
 import com.hitorro.base.objects.LifecycleState;
 import com.hitorro.base.objects.FolderMigrationLog;
 import com.hitorro.base.objects.Format;
+import com.hitorro.base.objects.PendingFileDelete;
 import com.hitorro.base.objects.RenditionDescriptor;
 import com.hitorro.base.objects.RenditionPolicy;
 import com.hitorro.base.objects.VersionLabel;
@@ -41,7 +42,7 @@ import com.hitorro.base.objects.VersionLabel;
 public final class SupportEntities {
     public static final Class<?>[] ALL = {Acl.class, AclEntry.class, VersionLabel.class, AuditEvent.class,
             Format.class, RenditionPolicy.class, RenditionDescriptor.class, FolderMigrationLog.class,
-            Containment.class, AssemblyNode.class, Lifecycle.class, LifecycleState.class};
+            Containment.class, AssemblyNode.class, Lifecycle.class, LifecycleState.class, PendingFileDelete.class};
 
     private SupportEntities() {
     }
@@ -52,6 +53,7 @@ public final class SupportEntities {
      */
     public static boolean is(Object o) {
         return o instanceof Acl || o instanceof AclEntry || o instanceof VersionLabel || o instanceof AuditEvent
-                || o instanceof Containment || o instanceof AssemblyNode || o instanceof Lifecycle || o instanceof LifecycleState;
+                || o instanceof Containment || o instanceof AssemblyNode || o instanceof Lifecycle || o instanceof LifecycleState
+                || o instanceof PendingFileDelete;
     }
 }
