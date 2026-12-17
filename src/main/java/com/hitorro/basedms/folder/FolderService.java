@@ -356,16 +356,31 @@ public final class FolderService {
         int room = size - items.size();
         if (room > 0) {
             long objectOffset = Math.max(0, offset - folders);
-            items.addAll(s.createQuery(OtherList, VersionableObject.class).setParameter("id", folder.getId())
-                    .setFirstResult((int) objectOffset).setMaxResults(room).list());
+            // ids first, from versionable_object alone (no join of every subclass table: Postgres would plan the
+            // 14-way join above jit_above_cost and JIT-compile it), then the page's entities by id
+            List<Long> ids = s.createQuery(OtherIds, Long.class).setParameter("id", folder.getId())
+                    .setFirstResult((int) objectOffset).setMaxResults(room).list();
+            if (!ids.isEmpty()) {
+                Map<Long, VersionableObject> byId = new HashMap<>();
+                for (VersionableObject o : s.createQuery("from VersionableObject v where v.id in :ids", VersionableObject.class)
+                        .setParameter("ids", ids).list()) {
+                    byId.put(o.getId(), o);
+                }
+                for (Long oid : ids) {
+                    VersionableObject o = byId.get(oid);
+                    if (o != null) {
+                        items.add(o);
+                    }
+                }
+            }
         }
         return new Page<>(items, folders + others, page, size);
     }
 
-    private static final String OtherWhere = "v.nextVersion is null and type(v) <> Folder and "
+    private static final String OtherWhere = "v.nextVersion is null and not exists (select 1 from Folder fo where fo.id = v.id) and "
             + "(v.owningContainer.id = :id or exists (select 1 from v.containers c where c.id = :id))";
     private static final String OtherCount = "select count(v) from VersionableObject v where " + OtherWhere;
-    private static final String OtherList = "from VersionableObject v where " + OtherWhere + " order by v.creationDate desc, v.id desc";
+    private static final String OtherIds = "select v.id from VersionableObject v where " + OtherWhere + " order by v.creationDate desc, v.id desc";
 
     // ---- rename and move of folders
 
