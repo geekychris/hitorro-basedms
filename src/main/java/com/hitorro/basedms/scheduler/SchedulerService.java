@@ -247,8 +247,10 @@ public class SchedulerService implements SchedulerIntf, EventListener {
         JVS jproperties = new JVS(properties.get(JobPropertiesKey));
         jobClass = getJobClass(jname, jproperties, jobClassString);
         if (jobClass == null) {
-            // A stale job entry (class renamed/removed) must not fail startup: skip it with a warning.
-            Log.scheduler.warn(StringUtil.strcat("Skipping job '", jname, "': jobclass not loadable: ", jobClassString));
+            // A stale job entry (class renamed or removed, or no longer an org.quartz.Job, like the stock "logpurger"
+            // root task's EventSchedulerJob) must not fail startup: skip it with a warning naming the class.
+            Log.scheduler.warn(StringUtil.strcat("Skipping job '", jname, "': jobclass ", jobClassString,
+                    " was not found or is not an org.quartz.Job (and no app job is registered under that name)"));
             return null;
         }
 
