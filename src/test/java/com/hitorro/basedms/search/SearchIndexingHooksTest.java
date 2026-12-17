@@ -37,6 +37,21 @@ class SearchIndexingHooksTest extends SearchTestBase {
     }
 
     @Test
+    void contentAddedToAnExistingObjectIsFound() throws Exception {
+        String w = word();
+        String g = upload(null, "empty at first", null, null, null);
+        assertEquals(List.of(), find(w));
+        DMSSession s = system();
+        Document d = (Document) s.getObjectFromGuid(g);
+        Content c = content(s, "later.txt", txt(w));
+        s.persist(c);
+        d.getContents().add(c);
+        s.saveOrUpdate(d);
+        s.commit();
+        assertEquals(List.of(g), find(w));
+    }
+
+    @Test
     void checkinReplacesTheHeadAndItsText() throws Exception {
         String oldWord = word(), newWord = word();
         String v1 = upload(null, "contract", null, "c.txt", txt(oldWord));

@@ -67,6 +67,18 @@ class SearchServiceQueryTest extends SearchTestBase {
     }
 
     @Test
+    void aFileNameTitleIsFoundByItsPartsAndWholeAndMarked() throws Exception {
+        String w = word();
+        String g = upload(null, "Q3_report-" + w + ".docx", null, null, null);
+        assertEquals(List.of(g), guids(searchAsSystem(SearchRequest.text("report"))).stream().filter(g::equals).toList());
+        assertEquals(List.of(g), guids(searchAsSystem(SearchRequest.text(w))));
+        assertEquals(List.of(g), guids(searchAsSystem(SearchRequest.text("report-" + w))));
+        assertEquals(List.of(g), guids(searchAsSystem(SearchRequest.text("Q3_report-" + w + ".docx"))));
+        String snippet = searchAsSystem(SearchRequest.text(w)).hits().get(0).snippet();
+        assertTrue(snippet.contains("<mark>" + w + "</mark>"), snippet);
+    }
+
+    @Test
     void aTitleMatchOutranksABodyMatch() throws Exception {
         String w = word();
         String body = upload(null, "plain", null, "b.txt", txt(w + " " + w));

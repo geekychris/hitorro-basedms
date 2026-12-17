@@ -22,6 +22,10 @@
 package com.hitorro.basedms.search;
 
 import org.apache.lucene.analysis.Analyzer;
+import org.apache.lucene.analysis.util.CharTokenizer;
+import org.apache.lucene.analysis.LowerCaseFilter;
+import org.apache.lucene.analysis.Tokenizer;
+import org.apache.lucene.analysis.miscellaneous.PerFieldAnalyzerWrapper;
 import org.apache.lucene.analysis.standard.StandardAnalyzer;
 import org.apache.lucene.document.Document;
 import org.apache.lucene.index.IndexWriter;
@@ -53,11 +57,24 @@ public final class SearchIndex implements AutoCloseable {
             Mime = "mime", Format = "format", Created = "created", Modified = "modified", FolderId = "folderId", Path = "path",
             ModifiedSort = "modifiedSort", TitleSort = "titleSort";
 
+    /** Words of the text of a file: Unicode word rules, so 14.2 and name@example.com stay whole. */
+    private static final Analyzer TextAnalyzer = new StandardAnalyzer();
+    /**
+     * Words of a title, name or note: split at every character that is not a letter or digit, so a file name such as
+     * {@code Q3_report-final.docx} is found by {@code report} or {@code final} (a title is often a file name).
+     */
+    private static final Analyzer NameAnalyzer = new Analyzer() {
+        @Override
+        protected TokenStreamComponents createComponents(String field) {
+            Tokenizer t = CharTokenizer.fromTokenCharPredicate(Character::isLetterOrDigit);
+            return new TokenStreamComponents(t, new LowerCaseFilter(t));
+        }
+    };
     private static volatile SearchIndex current = new SearchIndex(null);
 
     private final Directory directory;
     private final Path location;
-    private final Analyzer analyzer = new StandardAnalyzer();
+    private final Analyzer analyzer = new PerFieldAnalyzerWrapper(TextAnalyzer, java.util.Map.of(Title, NameAnalyzer, Name, NameAnalyzer, Note, NameAnalyzer));
     private final IndexWriter writer;
     private final SearcherManager searchers;
     private volatile int bulk = 0;

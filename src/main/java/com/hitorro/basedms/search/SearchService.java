@@ -119,7 +119,8 @@ public final class SearchService {
             for (String g : ordered.subList((int) from, (int) to)) {
                 Document d = stored.document(byGuid.get(g).doc);
                 String snippet = SnippetBuilder.build(analyzer, terms,
-                        java.util.Arrays.asList(d.get(SearchIndex.Body), d.get(SearchIndex.Title), d.get(SearchIndex.Name), d.get(SearchIndex.Note)));
+                        java.util.Arrays.asList(d.get(SearchIndex.Body), d.get(SearchIndex.Title), d.get(SearchIndex.Name), d.get(SearchIndex.Note)),
+                        List.of(SearchIndex.Body, SearchIndex.Title, SearchIndex.Name, SearchIndex.Note));
                 float score = r.sort() == SearchRequest.Sort.RELEVANCE ? byGuid.get(g).score : 0f;
                 hits.add(new SearchHit(visible.get(g), snippet, d.get(SearchIndex.Path), Float.isNaN(score) ? 0f : score));
             }
@@ -213,21 +214,26 @@ public final class SearchService {
         return true;
     }
 
-    /** The analysed words of the request text: what to mark in a snippet. */
+    /**
+     * The analysed words of the request text: what to mark in a snippet. The words as the file text is analysed and as
+     * titles are analysed (split at punctuation) both count; the snippet marks a token that is one of them.
+     */
     static Set<String> queryTerms(Analyzer analyzer, String q) {
         Set<String> out = new LinkedHashSet<>();
         if (q == null || q.isBlank()) {
             return out;
         }
-        try (TokenStream ts = analyzer.tokenStream("q", q.replace('"', ' '))) {
-            CharTermAttribute term = ts.addAttribute(CharTermAttribute.class);
-            ts.reset();
-            while (ts.incrementToken()) {
-                out.add(term.toString());
+        for (String field : new String[]{SearchIndex.Body, SearchIndex.Title}) {
+            try (TokenStream ts = analyzer.tokenStream(field, q.replace('"', ' '))) {
+                CharTermAttribute term = ts.addAttribute(CharTermAttribute.class);
+                ts.reset();
+                while (ts.incrementToken()) {
+                    out.add(term.toString());
+                }
+                ts.end();
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
             }
-            ts.end();
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
         }
         return out;
     }

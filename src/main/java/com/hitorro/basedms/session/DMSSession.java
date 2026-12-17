@@ -1077,6 +1077,9 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
         addToCache(o);
         saveOrUpdateAux(o);
         invalidateStoreCache(o);
+        if (o instanceof VersionableObject vo) {
+            searchDirty(vo.getGuid());
+        }
     }
 
     /**

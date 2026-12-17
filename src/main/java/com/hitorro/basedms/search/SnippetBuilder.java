@@ -44,12 +44,22 @@ final class SnippetBuilder {
 
     /** The first of the texts that contains one of the terms, else the start of the first text that is not empty. */
     static String build(Analyzer analyzer, Set<String> terms, List<String> texts) {
+        List<String> fields = new ArrayList<>();
+        for (int i = 0; i < texts.size(); i++) {
+            fields.add(SearchIndex.Body);
+        }
+        return build(analyzer, terms, texts, fields);
+    }
+
+    /** {@code fields} names the index field each text came from: it picks the analyzer that tokenised it when it was indexed. */
+    static String build(Analyzer analyzer, Set<String> terms, List<String> texts, List<String> fields) {
         if (!terms.isEmpty()) {
-            for (String text : texts) {
+            for (int i = 0; i < texts.size(); i++) {
+                String text = texts.get(i);
                 if (text == null || text.isBlank()) {
                     continue;
                 }
-                List<int[]> matches = matches(analyzer, terms, text);
+                List<int[]> matches = matches(analyzer, fields.get(i), terms, text);
                 if (!matches.isEmpty()) {
                     return window(text, matches);
                 }
@@ -63,9 +73,9 @@ final class SnippetBuilder {
         return "";
     }
 
-    private static List<int[]> matches(Analyzer analyzer, Set<String> terms, String text) {
+    private static List<int[]> matches(Analyzer analyzer, String field, Set<String> terms, String text) {
         List<int[]> out = new ArrayList<>();
-        try (TokenStream ts = analyzer.tokenStream("x", text)) {
+        try (TokenStream ts = analyzer.tokenStream(field, text)) {
             CharTermAttribute term = ts.addAttribute(CharTermAttribute.class);
             OffsetAttribute off = ts.addAttribute(OffsetAttribute.class);
             ts.reset();
