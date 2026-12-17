@@ -38,13 +38,40 @@ class SearchServiceAclTest extends SearchTestBase {
     }
 
     @Test
-    void aBrowseOnlyGrantIsEnoughToFindIt() throws Exception {
-        String w = word();
+    void aBrowseOnlyGrantFindsTheTitleButNotTheTextOfTheFile() throws Exception {
+        String inTitle = word();
+        String inFile = word();
         Acl browse = acl("browse-only", "role:reader", AclLevel.BROWSE);
-        String g = upload(null, "browsable", null, "b.txt", txt(w));
+        String g = upload(null, "browsable " + inTitle, null, "b.txt", txt("the secret is " + inFile));
         place(g, "r1", "alice", browse);
-        assertEquals(List.of(g), guids(search(ALICE, SearchRequest.text(w))));
-        assertEquals(0, search(BOB, SearchRequest.text(w)).total());
+        // the title is what a listing shows: BROWSE is enough
+        SearchResult byTitle = search(ALICE, SearchRequest.text(inTitle));
+        assertEquals(List.of(g), guids(byTitle));
+        assertFalse(byTitle.hits().get(0).snippet().contains("secret"), "a BROWSE-only snippet must not quote the file");
+        // the content is READ-guarded: no hit, no count
+        SearchResult byFile = search(ALICE, SearchRequest.text(inFile));
+        assertEquals(0, byFile.total());
+        assertTrue(byFile.hits().isEmpty());
+        // a filter-only search finds it, and its snippet still does not come from the file
+        SearchResult byType = search(ALICE, SearchRequest.text(null).withFilters("document", null, null, "alice", null, null, null, null));
+        assertTrue(guids(byType).contains(g));
+        for (SearchHit h : byType.hits()) {
+            if (h.object().getGuid().equals(g)) {
+                assertFalse(h.snippet().contains("secret"), "a BROWSE-only snippet must not quote the file: " + h.snippet());
+            }
+        }
+        assertEquals(0, search(BOB, SearchRequest.text(inTitle)).total());
+    }
+
+    @Test
+    void aReadGrantFindsTheTextOfTheFileWithASnippet() throws Exception {
+        String inFile = word();
+        Acl read = acl("read-reader", "role:reader", AclLevel.READ);
+        String g = upload(null, "readable", null, "r.txt", txt("the secret is " + inFile));
+        place(g, "r1", "alice", read);
+        SearchResult r = search(ALICE, SearchRequest.text(inFile));
+        assertEquals(List.of(g), guids(r));
+        assertTrue(r.hits().get(0).snippet().contains("<mark>" + inFile + "</mark>"), r.hits().get(0).snippet());
     }
 
     @Test

@@ -10,7 +10,9 @@ New
   relevance, modified or title, and paging. Each `SearchHit` has the object, an HTML-safe snippet with `<mark>` around
   the match, and the folder path.
 - Access is exactly that of a listing: Lucene only proposes candidates, and every candidate is checked against the
-  database with the caller's session. Hidden hits are neither returned nor counted.
+  database with the caller's session. Hidden hits are neither returned nor counted. The text of a file is guarded like
+  the file: a caller with only BROWSE on an object finds it by its title, name, note and attributes, never by words
+  that occur only in its content, and its snippet never quotes the content (content reads need READ).
 - `SearchIndex` (Lucene 9.12; in memory, or in a directory with `SearchIndex.configure(path)`), `SearchIndexer.install()`
   to keep it current after commit, `SearchIndexer.reindexAll()` to rebuild it. Nothing is indexed until `install()` is
   called, and a failing index never fails or rolls back a mutation.

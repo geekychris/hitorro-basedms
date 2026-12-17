@@ -21,6 +21,7 @@
  */
 package com.hitorro.basedms.search;
 
+import com.hitorro.base.objects.AclLevel;
 import com.hitorro.base.objects.VersionableObject;
 import com.hitorro.basedms.session.DMSSession;
 import org.apache.lucene.analysis.Analyzer;
@@ -61,6 +62,10 @@ import java.util.regex.Pattern;
  * against the database with the caller's session, with the same secured HQL a listing uses, so a caller gets exactly
  * what they may browse: hidden hits are neither returned nor counted, paging is over the visible hits, and an entry
  * for an object that was deleted meanwhile is dropped.
+ *
+ * <p>The text of a file is guarded like the file itself: an object the caller may only BROWSE (not READ) is found by its
+ * title, name, note and attributes, never by words that occur only in its content, and its snippet is never taken
+ * from the content.
  */
 public final class SearchService {
     /** Most candidates taken from the index for one search. */
@@ -68,6 +73,8 @@ public final class SearchService {
     private static final int CheckChunk = 500;
     private static final Pattern Phrase = Pattern.compile("\"([^\"]+)\"|(\\S+)");
     private static final String[] TextFields = {SearchIndex.Title, SearchIndex.Name, SearchIndex.Note, SearchIndex.Body};
+    /** The text fields a caller with only BROWSE on an object may match: everything but the content. */
+    private static final String[] MetaFields = {SearchIndex.Title, SearchIndex.Name, SearchIndex.Note};
     private static final float[] Boosts = {3f, 3f, 1.5f, 1f};
 
     private SearchService() {
@@ -85,6 +92,7 @@ public final class SearchService {
         SearchIndex index = SearchIndex.get();
         Analyzer analyzer = index.analyzer();
         Query query = buildQuery(analyzer, r);
+        boolean hasText = r.q() != null && !r.q().isBlank();
         Set<String> terms = queryTerms(analyzer, r.q());
         int cap = maxCandidates;
         Sort sort = switch (r.sort()) {
@@ -106,11 +114,26 @@ public final class SearchService {
                 byGuid.put(guid, sd);
             }
             Map<String, VersionableObject> visible = visible(session, guids);
+            // content is READ-guarded: a BROWSE-only hit must match without the file text
+            Set<String> contentReadable = new java.util.HashSet<>();
+            Set<String> metaMatches = null;
             List<String> ordered = new ArrayList<>();
             for (String g : guids) {
-                if (visible.containsKey(g)) {
-                    ordered.add(g);
+                VersionableObject o = visible.get(g);
+                if (o == null) {
+                    continue;
                 }
+                if (session.hasLevel(o, AclLevel.READ)) {
+                    contentReadable.add(g);
+                } else if (hasText) {
+                    if (metaMatches == null) {
+                        metaMatches = guidsMatching(searcher, buildQuery(analyzer, r, MetaFields), cap);
+                    }
+                    if (!metaMatches.contains(g)) {
+                        continue;
+                    }
+                }
+                ordered.add(g);
             }
             long total = ordered.size();
             long from = Math.min(total, (long) r.page() * r.size());
@@ -118,14 +141,28 @@ public final class SearchService {
             List<SearchHit> hits = new ArrayList<>();
             for (String g : ordered.subList((int) from, (int) to)) {
                 Document d = stored.document(byGuid.get(g).doc);
-                String snippet = SnippetBuilder.build(analyzer, terms,
-                        java.util.Arrays.asList(d.get(SearchIndex.Body), d.get(SearchIndex.Title), d.get(SearchIndex.Name), d.get(SearchIndex.Note)),
-                        List.of(SearchIndex.Body, SearchIndex.Title, SearchIndex.Name, SearchIndex.Note));
+                String snippet = contentReadable.contains(g)
+                        ? SnippetBuilder.build(analyzer, terms,
+                                java.util.Arrays.asList(d.get(SearchIndex.Body), d.get(SearchIndex.Title), d.get(SearchIndex.Name), d.get(SearchIndex.Note)),
+                                List.of(SearchIndex.Body, SearchIndex.Title, SearchIndex.Name, SearchIndex.Note))
+                        : SnippetBuilder.build(analyzer, terms,
+                                java.util.Arrays.asList(d.get(SearchIndex.Title), d.get(SearchIndex.Name), d.get(SearchIndex.Note)),
+                                List.of(SearchIndex.Title, SearchIndex.Name, SearchIndex.Note));
                 float score = r.sort() == SearchRequest.Sort.RELEVANCE ? byGuid.get(g).score : 0f;
                 hits.add(new SearchHit(visible.get(g), snippet, d.get(SearchIndex.Path), Float.isNaN(score) ? 0f : score));
             }
             return new SearchResult(hits, total, truncated);
         });
+    }
+
+    /** The guids of the entries the query matches (at most {@code cap}). */
+    private static Set<String> guidsMatching(org.apache.lucene.search.IndexSearcher searcher, Query q, int cap) throws IOException {
+        Set<String> out = new java.util.HashSet<>();
+        var stored = searcher.storedFields();
+        for (ScoreDoc sd : searcher.search(q, cap).scoreDocs) {
+            out.add(stored.document(sd.doc, Set.of(SearchIndex.Guid)).get(SearchIndex.Guid));
+        }
+        return out;
     }
 
     /** Which of the guids the session's principal may browse, as head versions. */
@@ -146,6 +183,11 @@ public final class SearchService {
     // ---------------------------------------------------------------- the query
 
     static Query buildQuery(Analyzer analyzer, SearchRequest r) {
+        return buildQuery(analyzer, r, TextFields);
+    }
+
+    /** The query over the given text fields (a subset of {@link #TextFields}, in that order) and every filter. */
+    static Query buildQuery(Analyzer analyzer, SearchRequest r, String[] fields) {
         BooleanQuery.Builder b = new BooleanQuery.Builder();
         boolean any = false;
         if (r.q() != null && !r.q().isBlank()) {
@@ -157,8 +199,8 @@ public final class SearchService {
                 String text = phrase ? m.group(1) : m.group(2);
                 BooleanQuery.Builder anyField = new BooleanQuery.Builder();
                 int clauses = 0;
-                for (int i = 0; i < TextFields.length; i++) {
-                    Query q = phrase ? qb.createPhraseQuery(TextFields[i], text) : qb.createBooleanQuery(TextFields[i], text, Occur.MUST);
+                for (int i = 0; i < fields.length; i++) {
+                    Query q = phrase ? qb.createPhraseQuery(fields[i], text) : qb.createBooleanQuery(fields[i], text, Occur.MUST);
                     if (q != null) {
                         anyField.add(new BoostQuery(q, Boosts[i]), Occur.SHOULD);
                         clauses++;
