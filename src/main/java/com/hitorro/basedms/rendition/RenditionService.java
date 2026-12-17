@@ -478,6 +478,14 @@ public final class RenditionService {
         if (primary == null || !java.util.Objects.equals(primary.getId(), contentId)) {
             primary = (Content) user.getSingleObjectById(Content.class, contentId);
         }
+        // fill a null primary format on read (older uploads, and uploads that did not record one)
+        if (primary.getFormat() == null && FormatService.resolve(user, primary) != null) {
+            try {
+                user.commit();
+            } catch (RuntimeException e) {
+                // read-only session: the resolved format is still shown for this call
+            }
+        }
         List<RenditionInfo> out = new ArrayList<>();
         out.add(info(primary, true));
         List<Content> rows = new ArrayList<>(primary.getRenditions());

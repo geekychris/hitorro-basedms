@@ -101,10 +101,36 @@ public final class FormatService {
         }
         String mime = mimeOf(c);
         Format f = forMime(s, mime);
+        if (f == null) {
+            f = forFileName(s, c.getOriginalFileName() != null ? c.getOriginalFileName() : c.getFileName());
+        }
         if (f != null) {
             c.setFormat(f);
         }
         return f;
+    }
+
+    /** The format a file name's extension stands for (by extension, else by a format named like it); null when unknown. */
+    public static Format forFileName(DMSSession s, String fileName) {
+        if (fileName == null) {
+            return null;
+        }
+        int dot = fileName.lastIndexOf('.');
+        if (dot < 0 || dot == fileName.length() - 1) {
+            return null;
+        }
+        String ext = fileName.substring(dot + 1).toLowerCase(Locale.ROOT);
+        List<Format> l = s.createQuery("from Format f where lower(f.extension) = :e order by f.id", Format.class)
+                .setParameter("e", ext).list();
+        for (Format f : l) {
+            if (f.getName().equalsIgnoreCase(ext)) {
+                return f;
+            }
+        }
+        if (!l.isEmpty()) {
+            return l.get(0);
+        }
+        return find(s, ext);
     }
 
     /** The MIME type of a content, from its content type; null when it has none. */
