@@ -776,8 +776,21 @@ public class Content extends GuidBaseType implements com.hitorro.basedms.Categor
     public boolean setContent(String originalFileName, InputStream is, ContentType ct)
             throws StoreException, IOException {
         Store store = setContentBasicParts(originalFileName, ct);
+        // HITORRO-97: record the format at upload (MIME type, else extension) so the primary never lists a null one
+        recordFormat();
 
         return setContentAux(store, originalFileName, is);
+    }
+
+    /** Sets the format from the content type's MIME type, else the file name's extension, when none is set; true if one is set after. */
+    public boolean recordFormat() {
+        if (this.format == null) {
+            Format f = com.hitorro.basedms.rendition.FormatService.inferAsSystem(this);
+            if (f != null) {
+                setFormatOnly(f);
+            }
+        }
+        return this.format != null;
     }
 
     private Store setContentBasicParts(String originalFileName, ContentType ct) throws StoreException {

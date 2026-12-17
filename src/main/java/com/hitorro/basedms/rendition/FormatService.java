@@ -99,15 +99,36 @@ public final class FormatService {
         if (c.getFormat() != null) {
             return c.getFormat();
         }
-        String mime = mimeOf(c);
-        Format f = forMime(s, mime);
+        Format f = infer(s, c);
         if (f == null) {
-            f = forFileName(s, c.getOriginalFileName() != null ? c.getOriginalFileName() : c.getFileName());
+            f = inferAsSystem(c);
         }
         if (f != null) {
             c.setFormat(f);
         }
         return f;
+    }
+
+    /** The format a content's MIME type, else its file name's extension, stands for; the content is not changed. */
+    public static Format infer(DMSSession s, Content c) {
+        Format f = forMime(s, mimeOf(c));
+        return f != null ? f : forFileName(s, fileNameOf(c));
+    }
+
+    /** {@link #infer} read as the system (see {@link #findAsSystem}); never throws, null when nothing is known. */
+    public static Format inferAsSystem(Content c) {
+        DMSSession s = ((com.hitorro.basedms.session.DMSSessionFactory) com.hitorro.basedms.session.DMSSessionFactory.getFactory()).getSystemSession();
+        try {
+            return infer(s, c);
+        } catch (RuntimeException e) {
+            return null;
+        } finally {
+            com.hitorro.basedms.session.DMSSessionFactory.getFactory().rollbackClose(s);
+        }
+    }
+
+    private static String fileNameOf(Content c) {
+        return c.getOriginalFileName() != null ? c.getOriginalFileName() : c.getFileName();
     }
 
     /** The format a file name's extension stands for (by extension, else by a format named like it); null when unknown. */

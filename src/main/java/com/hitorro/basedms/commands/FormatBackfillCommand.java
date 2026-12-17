@@ -100,6 +100,17 @@ public class FormatBackfillCommand extends Command {
                 return null;
             });
             s.commit();
+            // HITORRO-97: what has no MIME type that maps to a format gets the one its file extension stands for
+            for (Object[] row : s.createQuery("select c.id, c.originalFileName, c.fileName from Content c where c.format is null", Object[].class).list()) {
+                String name = row[1] != null ? (String) row[1] : (String) row[2];
+                com.hitorro.base.objects.Format f = com.hitorro.basedms.rendition.FormatService.forFileName(s, name);
+                if (f != null) {
+                    com.hitorro.base.objects.Content c = (com.hitorro.base.objects.Content) s.getSingleObjectById(com.hitorro.base.objects.Content.class, (Long) row[0]);
+                    c.setFormat(f);
+                    n[0]++;
+                }
+            }
+            s.commit();
             return n;
         } finally {
             DMSSessionFactory.getFactory().rollbackClose(s);
