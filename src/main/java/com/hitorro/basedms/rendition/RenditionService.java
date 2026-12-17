@@ -452,8 +452,10 @@ public final class RenditionService {
 
     private static RenditionInfo info(Content c, boolean primary) {
         String status = resultOf(c).status().name().toLowerCase(Locale.ROOT);
-        String format = c.getFormat() == null ? null : c.getFormat().getName();
-        String mime = c.getFormat() != null && c.getFormat().getMimeType() != null ? c.getFormat().getMimeType() : FormatService.mimeOf(c);
+        // a primary stored without a format (older uploads) shows the one its MIME type / extension stands for; read only, nothing is written
+        Format shown = c.getFormat() != null || !primary ? c.getFormat() : FormatService.inferAsSystem(c);
+        String format = shown == null ? null : shown.getName();
+        String mime = shown != null && shown.getMimeType() != null ? shown.getMimeType() : FormatService.mimeOf(c);
         return new RenditionInfo(c.getId(), format, mime, blankToNull(c.getPageModifier()), c.getContentSize(), c.getCreationDate(), primary,
                 primary || c.getRenditionStatus() == null ? OriginUploaded : OriginTransformed, status, c.getRenditionError());
     }
