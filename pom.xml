@@ -6,7 +6,7 @@
 
     <groupId>com.hitorro</groupId>
     <artifactId>hitorro-basedms</artifactId>
-    <version>4.7.0</version>
+    <version>4.8.0</version>
     <packaging>jar</packaging>
 
     <name>Hitorro Base DMS</name>
@@ -459,6 +459,17 @@
             <groupId>com.hitorro</groupId>
             <artifactId>hitorro-base</artifactId>
             <version>4.0.0</version>
+        </dependency>
+        <dependency>
+            <!-- full-text search index (HITORRO-102); same version hitorro-util brings in -->
+            <groupId>org.apache.lucene</groupId>
+            <artifactId>lucene-core</artifactId>
+            <version>9.12.0</version>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.lucene</groupId>
+            <artifactId>lucene-analysis-common</artifactId>
+            <version>9.12.0</version>
         </dependency>
         <dependency>
             <!-- same version hitorro-base 4.0.0 brings in; declared because assembly rendering uses it directly -->

@@ -556,6 +556,7 @@ public final class RenditionService {
         user.persist(c);
         user.flushSupport();
         VersionableObject owner = (VersionableObject) user.getObjectFromGuid(ownerGuid(user, contentId));
+        user.searchDirty(owner.getGuid());
         AuditService.record(user, AuditEvent.RenditionAttach, owner, Map.of("format", format.getName(), "modifier", String.valueOf(mod)));
         user.commit();
         return info(c, false);
@@ -630,6 +631,7 @@ public final class RenditionService {
         primary.setContentType(ct);
         primary.setFormat(null);
         Format format = FormatService.resolve(user, primary);
+        user.searchDirty(guid);
         AuditService.record(user, AuditEvent.PrimaryReplace, owner, Map.of("oldFormat", String.valueOf(oldFormat == null ? null : oldFormat.getName()),
                 "newFormat", String.valueOf(format == null ? null : format.getName()), "file", name));
         user.commit();
@@ -682,6 +684,7 @@ public final class RenditionService {
         }
         primary.getRenditions().remove(row);
         user.delete(row);
+        user.searchDirty(owner.getGuid());
         AuditService.record(user, AuditEvent.RenditionDelete, owner, Map.of("format", format.getName(), "modifier", String.valueOf(mod)));
         user.commit();
     }
@@ -952,6 +955,9 @@ public final class RenditionService {
         List<VersionableObject> owners = s.createQuery("select vo from VersionableObject vo join vo.contents c where c.id = :id order by vo.id desc",
                 VersionableObject.class).setParameter("id", root.getId()).setMaxResults(1).list();
         if (!owners.isEmpty()) {
+            if (AuditEvent.RenditionReady.equals(action)) {
+                s.searchDirty(owners.get(0).getGuid());   // a pdf rendition may now give the document its text
+            }
             AuditService.record(s, action, owners.get(0), details);
         }
     }

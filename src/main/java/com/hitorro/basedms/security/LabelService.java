@@ -79,6 +79,7 @@ public final class LabelService {
             return false;
         }
         session.removeSupport(l);
+        session.searchDirty(version.getGuid());
         AuditService.record(session, AuditEvent.LabelRemove, version, Map.of("label", label));
         return true;
     }
@@ -171,6 +172,7 @@ public final class LabelService {
             return false;
         }
         session.removeSupport(l);
+        session.searchDirty(version.getGuid());
         return true;
     }
 
@@ -264,9 +266,11 @@ public final class LabelService {
             session.lockForUpdate(root);
         }
         VersionLabel l = row(session, version.getCanonicalGuid(), label);
+        session.searchDirty(version.getGuid());
         if (l == null) {
             session.persistSupport(new VersionLabel(version.getCanonicalGuid(), label, version));
         } else if (!VersionTree.same(l.getVersion(), version)) {
+            session.searchDirty(l.getVersion().getGuid());   // the version that had it loses it
             l.setVersion(version);
         }
     }

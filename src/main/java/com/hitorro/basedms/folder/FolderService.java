@@ -281,6 +281,7 @@ public final class FolderService {
             removeContainerLink(o, to);
             o.addContainer(to);
         }
+        s.searchDirty(o.getGuid());
         AuditService.record(s, AuditEvent.Move, o, Map.of("from", String.valueOf(from.getPath()), "to", String.valueOf(to.getPath())));
     }
 
@@ -304,6 +305,7 @@ public final class FolderService {
             return;
         }
         o.addContainer(folder);
+        s.searchDirty(o.getGuid());
         AuditService.record(s, AuditEvent.Link, o, Map.of("folder", String.valueOf(folder.getPath())));
     }
 
@@ -317,6 +319,7 @@ public final class FolderService {
             return;
         }
         removeContainerLink(o, folder);
+        s.searchDirty(o.getGuid());
         AuditService.record(s, AuditEvent.Unlink, o, Map.of("folder", String.valueOf(folder.getPath())));
     }
 
@@ -404,6 +407,7 @@ public final class FolderService {
         }
         String oldPath = folder.getPath();
         repath(s, folder, folder.getParentFolder(), newName);
+        s.searchDirtySubtree(folder.getGuid());
         AuditService.record(s, AuditEvent.Rename, folder, Map.of("from", oldPath, "to", folder.getPath()));
     }
 
@@ -418,6 +422,7 @@ public final class FolderService {
         }
         String oldPath = folder.getPath();
         repath(s, folder, to, folder.getName());
+        s.searchDirtySubtree(folder.getGuid());
         AuditService.record(s, AuditEvent.Move, folder, Map.of("from", oldPath, "to", folder.getPath()));
     }
 
