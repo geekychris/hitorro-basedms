@@ -12,9 +12,11 @@ Unmanaged stores are never touched (the bytes are in the database, or belong to 
    (`versionableobject_contents`); deleting one version leaves a content another version still uses. Renditions belong
    to their primary and go with it.
 3. After the commit `FileReaper` works through the queue in a session of its own. For each entry: if any Content row
-   still names the same store and file name (a shared blob) the file is kept and the entry dropped; otherwise the file is
-   deleted. The check is made against the Content table, never the advisory `referenceCount` column. A file that is
-   already missing counts as deleted.
+   still names the file (a shared blob) it is kept and the entry dropped; otherwise the file is deleted. "Names the file"
+   means a row of any store whose root holds it, with the file's path relative to that root (stores that share or nest a
+   root, a store renamed since its rows were written). The check is made against the Content table, never the advisory
+   `referenceCount` column, and a query error deletes nothing. A file that is already missing counts as deleted.
+   Symbolic links are never deleted, nor files reached through a linked directory that leads out of the store.
 4. A failed file delete never fails or undoes the delete. The entry stays, with `attempts` and `lastError` set, and is
    retried by every later reap, by every real sweep, and by `FileReaper.retryPending()`.
 
@@ -30,6 +32,12 @@ reports count, bytes and a sample of paths per store (`SweepReport`). It is a **
 - Files younger than the minimum age (default **1 hour**, by modification time) are skipped, so an upload whose row is
   not yet committed is safe. `run(session, delete, Duration)` takes another age (for tests and tools); the REST API
   does not accept less than 60 minutes.
+- Fails closed: the full reference set (every Content row's file, of every store) is loaded before anything is
+  deleted, and a query error aborts the run. Rows whose store is unknown keep any file of the same relative name.
+- A real run deletes nothing in a store none of whose files the database references, and reports it as `refused`:
+  that is what a DMS pointed at a wrong or empty database would see. Remove such files by hand if they really are
+  orphans.
+- Directories that are the root of another store (nested stores, Unmanaged stores) are not entered.
 - Each candidate is checked against the database again just before it is removed. Symbolic links are never followed or
   removed, and nothing outside the store root is touched.
 - A real run first retries the pending deletes. Rows without a file (orphan Content rows) are left alone: the sweep

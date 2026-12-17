@@ -31,8 +31,9 @@ import java.util.Date;
  * once the file is gone or found to be referenced again. {@code attempts} and {@code lastError} record failed deletes.
  */
 @Entity
-@Table(name = "pending_file_delete", indexes = {
-        @Index(name = "pending_file_delete_file_idx", columnList = "storeGuid,fileName")})
+// no index on (storeGuid, fileName): 1279 utf8mb4 characters exceed MySQL's 3072-byte key limit and halt the schema
+// bootstrap; the queue is small and is only ever read whole, in id order
+@Table(name = "pending_file_delete")
 public class PendingFileDelete {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

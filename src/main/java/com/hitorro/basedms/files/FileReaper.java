@@ -32,6 +32,7 @@ import com.hitorro.basedms.session.DMSSessionFactory;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -120,6 +121,12 @@ public final class FileReaper {
                 s.removeSupport(p);   // nothing we may delete
                 return false;
             }
+            Path file = resolveInRoot(store, p.getFileName());
+            // any row of any store that names this file keeps it (overlapping roots, renamed stores, copies)
+            if (isReferencedNow(s, file, store)) {
+                s.removeSupport(p);
+                return false;
+            }
             deleteFile(store, p.getFileName());
             s.removeSupport(p);
             return true;
@@ -127,6 +134,72 @@ public final class FileReaper {
             p.recordFailure(e.getClass().getSimpleName() + ": " + e.getMessage());
             return false;
         }
+    }
+
+    /**
+     * True unless the database proves that no Content row names this file. Every store whose root holds the file is
+     * considered (stores that share or nest roots), with the file's name relative to that root, and so are rows whose
+     * store is unknown (a store renamed since its rows were written). A file under no known store root counts as
+     * referenced. Fails closed: a query error propagates, so the caller deletes nothing. {@code alsoStores}: stores the
+     * caller resolved (from the store cache) that are considered whether or not the query below returns them.
+     */
+    static boolean isReferencedNow(DMSSession s, Path file, Store... alsoStores) {
+        Path abs = file.toAbsolutePath().normalize();
+        Set<String> names = new LinkedHashSet<>();
+        Set<String> holders = new LinkedHashSet<>();
+        Set<String> known = new LinkedHashSet<>();
+        List<Store> stores = new ArrayList<>(s.createUnsecuredQuery("from Store s", Store.class).list());
+        stores.addAll(List.of(alsoStores));
+        for (Store st : stores) {
+            known.add(st.getSoftGuid());
+            known.add(st.getName());
+            for (Path root : rootForms(st)) {
+                if (abs.startsWith(root) && !abs.equals(root)) {
+                    String rel = bare(root.relativize(abs).toString());
+                    names.add(rel);
+                    names.add("/" + rel);
+                    holders.add(st.getSoftGuid());
+                    holders.add(st.getName());
+                }
+            }
+        }
+        if (names.isEmpty()) {
+            return true;
+        }
+        Long n = s.createUnsecuredQuery("select count(c) from Content c where c.fileName in (:n) and (c.storeName in (:h) or c.storeName is null or c.storeName not in (:k))", Long.class)
+                .setParameterList("n", names).setParameterList("h", holders).setParameterList("k", known).uniqueResult();
+        return n == null || n > 0;
+    }
+
+    /** The root of a store as written and, when it exists, with links resolved; empty when it has none. */
+    static List<Path> rootForms(Store st) {
+        List<Path> out = new ArrayList<>();
+        try {
+            if (st.getRootPathPath() == null) {
+                return out;
+            }
+            Path r = rootOf(st);
+            out.add(r);
+            if (Files.exists(r)) {
+                Path real = r.toRealPath();
+                if (!real.equals(r)) {
+                    out.add(real);
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            // a root we cannot resolve: its files are left alone (they fall under no root)
+        }
+        return out;
+    }
+
+    /** The file under the store root; refuses names that leave the root. */
+    static Path resolveInRoot(Store store, String fileName) throws IOException {
+        Path root = rootOf(store);
+        Path file = root.resolve(bare(fileName)).normalize();
+        if (!file.startsWith(root) || file.equals(root)) {
+            throw new IOException("file name escapes the store root: " + fileName);
+        }
+        return file;
     }
 
     /** True when a Content row of this store names this file (with or without a leading slash). */
@@ -140,9 +213,16 @@ public final class FileReaper {
     /** Deletes the file under the store root; a file that is already missing is success. Refuses names that leave the root. */
     static void deleteFile(Store store, String fileName) throws IOException {
         Path root = rootOf(store);
-        Path file = root.resolve(bare(fileName)).normalize();
-        if (!file.startsWith(root) || file.equals(root)) {
-            throw new IOException("file name escapes the store root: " + fileName);
+        Path file = resolveInRoot(store, fileName);
+        if (!Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
+            return;   // already gone
+        }
+        // no symbolic links, and no directory on the way that leads out of the store (a link inside the root)
+        if (Files.isSymbolicLink(file)) {
+            throw new IOException("refusing to delete a symbolic link: " + fileName);
+        }
+        if (!file.getParent().toRealPath().startsWith(root.toRealPath())) {
+            throw new IOException("file resolves outside the store root: " + fileName);
         }
         try {
             Files.delete(file);   // a non-empty directory is an error, never removed recursively

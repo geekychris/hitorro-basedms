@@ -21,6 +21,11 @@
  */
 package com.hitorro.basedms.files;
 
+import com.hitorro.base.objects.Content;
+import com.hitorro.base.objects.SecurityTestSupport;
+import com.hitorro.base.objects.Store;
+import com.hitorro.basedms.StoreUtil;
+import com.hitorro.basedms.session.DMSSession;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -69,8 +74,12 @@ class OrphanSweepTest extends FileTestBase {
         Path o1 = file(store, "00/o1.bin", "12345");
         Path fresh = file(store, "00/fresh.bin", "new", Duration.ofMinutes(5));
         content(store, "00/ref.bin");
-        var other = newStore("sweep-blob");
-        Path inOther = file(other, "00/o1.bin", "other store, also an orphan there but not scanned for this report");
+        var other = newStore("sweep-other");
+        Path inOther = file(other, "00/o9.bin", "other store, also an orphan there");
+        Path refOther = file(other, "00/r9.bin", "referenced in the other store");
+        content(other, "00/r9.bin");
+        var empty = newStore("sweep-empty");
+        Path inEmpty = file(empty, "00/e1.bin", "a store the database references nothing of");
         SweepReport r = OrphanSweep.run(as(ADMIN), true);
         var m = mine(r);
         assertFalse(r.dryRun());
@@ -82,11 +91,17 @@ class OrphanSweepTest extends FileTestBase {
         assertTrue(Files.exists(ref));
         assertTrue(Files.exists(fresh), "younger than the minimum age");
         assertFalse(Files.exists(inOther), "an old orphan in another file store is swept too");
+        assertTrue(Files.exists(refOther));
+        assertTrue(Files.exists(inEmpty), "a store none of whose files is referenced is refused, not wiped");
+        assertEquals(java.util.List.of(empty.getName()), r.refusedStores());
+        assertFalse(mine(r).refused());
         assertEquals(1, contentRows(storeGuid, "00/ref.bin"), "no rows are touched");
     }
 
     @Test
     void defaultAgeIsOneHour() throws Exception {
+        file(store, "00/keep.bin", "x");
+        content(store, "00/keep.bin");
         Path young = file(store, "00/y.bin", "x", Duration.ofMinutes(59));
         Path old = file(store, "00/o.bin", "x", Duration.ofMinutes(61));
         OrphanSweep.run(as(ADMIN), true);
@@ -97,6 +112,8 @@ class OrphanSweepTest extends FileTestBase {
 
     @Test
     void explicitMinAgeOverload() throws Exception {
+        file(store, "00/keep.bin", "x");
+        content(store, "00/keep.bin");
         Path f = file(store, "00/m.bin", "x", Duration.ofMinutes(5));
         OrphanSweep.run(as(ADMIN), true, Duration.ofMinutes(10));
         assertTrue(Files.exists(f));
@@ -151,5 +168,76 @@ class OrphanSweepTest extends FileTestBase {
         OrphanSweep.run(as(ADMIN), true);
         assertEquals(0, pending());
         assertFalse(Files.exists(stuck));
+    }
+
+    // ---- fail closed (review of HITORRO-106)
+
+    @Test
+    void aStoreWithNoReferencedFileIsRefusedNotWiped() throws Exception {
+        // what a DMS pointed at an empty or wrong database sees: every file looks orphaned
+        Path a = file(store, "00/a.bin", "a");
+        Path b = file(store, "01/b.bin", "b");
+        SweepReport dry = OrphanSweep.run(as(ADMIN), false);
+        assertEquals(2, mine(dry).orphanCount(), "a dry run still lists them");
+        assertFalse(mine(dry).refused());
+        SweepReport real = OrphanSweep.run(as(ADMIN), true);
+        assertTrue(mine(real).refused());
+        assertEquals(0, mine(real).deletedCount());
+        assertTrue(Files.exists(a) && Files.exists(b));
+    }
+
+    @Test
+    void aNestedStoreRootIsLeftToItsOwnStore() throws Exception {
+        file(store, "00/ref.bin", "r");
+        content(store, "00/ref.bin");
+        Path innerRoot = Files.createDirectories(root(store).resolve("inner"));
+        DMSSession s = system();
+        Store inner = new Store();
+        inner.setName("inner-" + java.util.UUID.randomUUID());
+        inner.setStoreType("Unmanaged");
+        inner.setRootPath("file:" + innerRoot);
+        inner.setDefaultStore(false);
+        s.persist(inner);
+        s.commit();
+        StoreUtil.reset();
+        Path theirs = Files.writeString(innerRoot.resolve("not-ours.txt"), "someone else's");
+        Files.setLastModifiedTime(theirs, java.nio.file.attribute.FileTime.from(java.time.Instant.now().minus(Duration.ofDays(3))));
+        SweepReport r = OrphanSweep.run(as(ADMIN), true);
+        assertTrue(Files.exists(theirs), "files under another store's root are never swept from an outer store");
+        assertEquals(0, mine(r).orphanCount());
+    }
+
+    @Test
+    void aRowOfAnotherStoreSharingTheRootKeepsTheFile() throws Exception {
+        file(store, "00/ref.bin", "r");
+        content(store, "00/ref.bin");
+        Path shared = file(store, "00/shared.bin", "named by a row of a second store on the same root");
+        DMSSession s = system();
+        Store twin = new Store();
+        twin.setName("twin-" + java.util.UUID.randomUUID());
+        twin.setStoreType("File");
+        twin.setRootPath("file:" + root(store));
+        twin.setDefaultStore(false);
+        s.persist(twin);
+        s.commit();
+        StoreUtil.reset();
+        content(StoreUtil.getStore(twin.getName()), "00/shared.bin");
+        OrphanSweep.run(as(ADMIN), true);
+        assertTrue(Files.exists(shared));
+    }
+
+    @Test
+    void aRowWhoseStoreIsUnknownKeepsAFileOfTheSameName() throws Exception {
+        file(store, "00/ref.bin", "r");
+        content(store, "00/ref.bin");
+        Path f = file(store, "00/renamed.bin", "its row names a store that no longer exists (renamed)");
+        DMSSession s = system();
+        Content c = SecurityTestSupport.content("c.txt");
+        c.setStoreName("File:s:renamed-" + java.util.UUID.randomUUID());
+        c.setFileName("/00/renamed.bin");
+        s.persist(c);
+        s.commit();
+        OrphanSweep.run(as(ADMIN), true);
+        assertTrue(Files.exists(f));
     }
 }

@@ -26,9 +26,12 @@ import java.util.List;
 
 /** HITORRO-106: what an {@link OrphanSweep} found (and, unless it was a dry run, removed). */
 public record SweepReport(boolean dryRun, Duration minAge, List<StoreReport> stores, List<String> sample) {
-    /** Per file store: scanned files, orphans (unreferenced and old enough), too-new files skipped, and what was deleted. */
+    /**
+     * Per file store: scanned files, orphans (unreferenced and old enough), too-new files skipped, and what was deleted.
+     * {@code refused}: a real run deleted nothing here because the database references none of the store's files.
+     */
     public record StoreReport(String store, long scanned, long orphanCount, long orphanBytes, long skippedTooNew,
-                              long deletedCount, long deletedBytes, long failedCount) {
+                              long deletedCount, long deletedBytes, long failedCount, boolean refused) {
     }
 
     public long scanned() { return stores.stream().mapToLong(StoreReport::scanned).sum(); }
@@ -38,4 +41,6 @@ public record SweepReport(boolean dryRun, Duration minAge, List<StoreReport> sto
     public long deletedCount() { return stores.stream().mapToLong(StoreReport::deletedCount).sum(); }
     public long deletedBytes() { return stores.stream().mapToLong(StoreReport::deletedBytes).sum(); }
     public long failedCount() { return stores.stream().mapToLong(StoreReport::failedCount).sum(); }
+    /** The stores a real run refused to touch (see {@link StoreReport#refused()}). */
+    public List<String> refusedStores() { return stores.stream().filter(StoreReport::refused).map(StoreReport::store).toList(); }
 }

@@ -86,4 +86,52 @@ class FileDeleteFailureRetryTest extends FileTestBase {
         assertTrue(Files.exists(outside));
         assertEquals(1, pending(), "recorded as a failure, never deleted");
     }
+
+    @Test
+    void aSymbolicLinkIsNeverDeleted() throws Exception {
+        Path outside = Files.writeString(dir.resolve("precious.txt"), "keep");
+        Path link = root(store).resolve("00/link.bin");
+        Files.createDirectories(link.getParent());
+        try {
+            Files.createSymbolicLink(link, outside);
+        } catch (UnsupportedOperationException | java.io.IOException e) {
+            org.junit.jupiter.api.Assumptions.abort("no symlinks here");
+        }
+        deleteAndCommit(document("d", content(store, "00/link.bin")));
+        assertTrue(Files.isSymbolicLink(link));
+        assertTrue(Files.exists(outside));
+        assertEquals(1, pending(), "recorded as a failure");
+    }
+
+    @Test
+    void aDirectoryLinkInsideTheRootDoesNotLeadOut() throws Exception {
+        Path outDir = Files.createDirectories(dir.resolve("elsewhere"));
+        Path victim = Files.writeString(outDir.resolve("v.bin"), "keep");
+        try {
+            Files.createSymbolicLink(root(store).resolve("ln"), outDir);
+        } catch (UnsupportedOperationException | java.io.IOException e) {
+            org.junit.jupiter.api.Assumptions.abort("no symlinks here");
+        }
+        deleteAndCommit(document("d", content(store, "ln/v.bin")));
+        assertTrue(Files.exists(victim));
+        assertEquals(1, pending());
+    }
+
+    @Test
+    void aRowOfAnotherStoreWithTheSameRootKeepsTheFile() throws Exception {
+        Path f = Files.writeString(Files.createDirectories(root(store).resolve("00")).resolve("twin.bin"), "x");
+        var s = system();
+        var twin = new com.hitorro.base.objects.Store();
+        twin.setName("twin-" + java.util.UUID.randomUUID());
+        twin.setStoreType("File");
+        twin.setRootPath("file:" + root(store));
+        twin.setDefaultStore(false);
+        s.persist(twin);
+        s.commit();
+        com.hitorro.basedms.StoreUtil.reset();
+        content(com.hitorro.basedms.StoreUtil.getStore(twin.getName()), "00/twin.bin");
+        deleteAndCommit(document("d", content(store, "00/twin.bin")));
+        assertTrue(Files.exists(f), "still named by the twin store's row");
+        assertEquals(0, pending());
+    }
 }

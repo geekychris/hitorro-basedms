@@ -41,7 +41,10 @@ class OrphanSweepSecurityTest extends FileTestBase {
     @Test
     void anonymousAndNonAdminAreRefused() throws Exception {
         Path o = file(store, "00/o.bin", "x");
-        for (DMSPrincipal p : new DMSPrincipal[]{DMSPrincipal.ANONYMOUS, ALICE, CAROL}) {
+        // an anonymous principal that carries the admin role (HITORRO-102's re-index hole) is refused too
+        DMSPrincipal anonAdmin = new DMSPrincipal(null, null, java.util.Set.of(DMSPrincipal.AdminRole), null);
+        assertTrue(anonAdmin.isAnonymous() && anonAdmin.isAdmin());
+        for (DMSPrincipal p : new DMSPrincipal[]{DMSPrincipal.ANONYMOUS, anonAdmin, ALICE, CAROL}) {
             assertThrows(AccessDeniedException.class, () -> OrphanSweep.run(as(p), false), "dry " + p);
             assertThrows(AccessDeniedException.class, () -> OrphanSweep.run(as(p), true), "real " + p);
         }
@@ -50,6 +53,8 @@ class OrphanSweepSecurityTest extends FileTestBase {
 
     @Test
     void adminSucceeds() throws Exception {
+        file(store, "00/ref.bin", "r");
+        content(store, "00/ref.bin");
         Path o = file(store, "00/o.bin", "x");
         SweepReport r = OrphanSweep.run(as(ADMIN), true);
         assertEquals(1, r.deletedCount());
