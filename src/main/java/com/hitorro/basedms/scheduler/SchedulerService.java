@@ -247,9 +247,9 @@ public class SchedulerService implements SchedulerIntf, EventListener {
         JVS jproperties = new JVS(properties.get(JobPropertiesKey));
         jobClass = getJobClass(jname, jproperties, jobClassString);
         if (jobClass == null) {
-            String message = StringUtil.strcat("Job has bad jobclass: ", jobClassString);
-            Log.scheduler.error(message);
-            return message;
+            // A stale job entry (class renamed/removed) must not fail startup: skip it with a warning.
+            Log.scheduler.warn(StringUtil.strcat("Skipping job '", jname, "': jobclass not loadable: ", jobClassString));
+            return null;
         }
 
         // schedule
