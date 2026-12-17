@@ -22,7 +22,7 @@ public final class SecurityTestSupport {
     /** Entities that are not DMS types (not registered with the TypeManager). */
     public static final Class<?>[] SUPPORT_ENTITIES = {Acl.class, AclEntry.class, VersionLabel.class, AuditEvent.class,
             Format.class, RenditionPolicy.class, FolderMigrationLog.class, Containment.class, AssemblyNode.class,
-            Lifecycle.class, LifecycleState.class};
+            Lifecycle.class, LifecycleState.class, PendingFileDelete.class};
 
     public static Class<?>[] allEntities() {
         Class<?>[] all = java.util.Arrays.copyOf(ENTITIES, ENTITIES.length + SUPPORT_ENTITIES.length);

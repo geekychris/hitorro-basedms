@@ -196,6 +196,7 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
         }
         List<Runnable> todo = new ArrayList<>(afterCommit);
         afterCommit.clear();
+        reapQueued = false;
         for (Runnable r : todo) {
             try {
                 r.run();
@@ -534,7 +535,8 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
                 || o instanceof AuditEvent || o instanceof com.hitorro.base.objects.Format
                 || o instanceof com.hitorro.base.objects.RenditionPolicy || o instanceof com.hitorro.base.objects.Containment
                 || o instanceof com.hitorro.base.objects.AssemblyNode || o instanceof com.hitorro.base.objects.Lifecycle
-                || o instanceof com.hitorro.base.objects.LifecycleState)) {
+                || o instanceof com.hitorro.base.objects.LifecycleState
+                || o instanceof com.hitorro.base.objects.PendingFileDelete)) {
             throw new IllegalArgumentException("not a support entity: " + o.getClass().getName());
         }
         m_session.persist(o);
@@ -1402,10 +1404,69 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
                 searchDirty(changed.getGuid());   // a version that became the head, labels that moved
             }
         }
+        List<Content> fileOwners = new ArrayList<>();
+        if (target instanceof VersionableObject vo) {
+            fileOwners.addAll(contentsOnlyThisVersionUses(vo));
+        } else if (target instanceof Content c) {
+            collectWithRenditions(c, fileOwners);
+        }
         m_session.remove(target);
+        for (Content c : fileOwners) {
+            if (target instanceof VersionableObject) {
+                m_session.remove(c);   // no other version uses it; its renditions go with it (cascade)
+            }
+        }
+        if (!fileOwners.isEmpty()) {
+            // HITORRO-106: the files go once this transaction has committed; the queue rows commit or roll back with it
+            List<Content> withRenditions = new ArrayList<>();
+            for (Content c : fileOwners) {
+                collectWithRenditions(c, withRenditions);
+            }
+            com.hitorro.basedms.files.FileReaper.enqueue(this, withRenditions);
+            if (!reapQueued) {
+                reapQueued = true;
+                com.hitorro.basedms.files.FileReaper.reapAfterCommit(this);
+            }
+        }
         markForRemoval(o);
         invalidateStoreCache(o);
         invalidateStoreCache(target);
+    }
+
+    /** True once the post-commit file reap is registered for the current transaction. */
+    private boolean reapQueued = false;
+
+    private static void collectWithRenditions(Content c, List<Content> out) {
+        if (out.contains(c)) {
+            return;
+        }
+        out.add(c);
+        for (Content r : c.getRenditions()) {
+            collectWithRenditions(r, out);
+        }
+    }
+
+    /**
+     * HITORRO-106: the primary contents of a version that no other version's join row points at. A content is shared by
+     * versions made from one another (and by copies), and is only removed with its last user.
+     */
+    private List<Content> contentsOnlyThisVersionUses(VersionableObject vo) {
+        List<Content> only = new ArrayList<>();
+        if (vo.getId() == null) {
+            return only;
+        }
+        for (Content c : new ArrayList<>(vo.getContents())) {
+            if (c.getId() == null || c.getParentRendition() != null) {
+                continue;
+            }
+            Number others = (Number) m_session.createNativeQuery(
+                            "select count(*) from versionableobject_contents where content_id = :c and system_id <> :v")
+                    .setParameter("c", c.getId()).setParameter("v", vo.getId()).getSingleResult();
+            if (others.longValue() == 0) {
+                only.add(c);
+            }
+        }
+        return only;
     }
 
     /**
@@ -1701,6 +1762,7 @@ public class DMSSession extends com.hitorro.util.typesystem.BaseSession {
 
     public void rollback() {
         afterCommit.clear();
+        reapQueued = false;
         searchDirty.clear();
         searchDirtySubtrees.clear();
         authorizedOwnership.clear();

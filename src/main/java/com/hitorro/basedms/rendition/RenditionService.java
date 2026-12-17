@@ -607,23 +607,14 @@ public final class RenditionService {
             dropBytes(fresh);
             throw e;
         }
-        Content old = new Content();   // only to reach the old bytes after the commit
+        Content old = new Content();   // only to name the old bytes, which the post-commit reaper removes
         old.setStoreName(primary.getStoreName());
         old.setFileName(primary.getFileName());
-        List<Content> doomed = new ArrayList<>();
         for (Content r : new ArrayList<>(primary.getRenditions())) {
             if (r.getRenditionStatus() != null) {
-                doomed.add(r);
+                primary.getRenditions().remove(r);
+                user.delete(r);   // queues its file (HITORRO-106)
             }
-        }
-        List<Content> doomedBytes = new ArrayList<>();
-        for (Content r : doomed) {
-            Content b = new Content();
-            b.setStoreName(r.getStoreName());
-            b.setFileName(r.getFileName());
-            doomedBytes.add(b);
-            primary.getRenditions().remove(r);
-            user.delete(r);
         }
         primary.setFileName(fresh.getFileName());
         primary.setOriginalFileName(name);
@@ -634,11 +625,10 @@ public final class RenditionService {
         user.searchDirty(guid);
         AuditService.record(user, AuditEvent.PrimaryReplace, owner, Map.of("oldFormat", String.valueOf(oldFormat == null ? null : oldFormat.getName()),
                 "newFormat", String.valueOf(format == null ? null : format.getName()), "file", name));
+        // HITORRO-106: the old bytes are queued in this transaction and removed after the commit (a rollback keeps them)
+        com.hitorro.basedms.files.FileReaper.enqueue(user, List.of(old));
+        com.hitorro.basedms.files.FileReaper.reapAfterCommit(user);
         user.commit();
-        for (Content b : doomedBytes) {
-            dropBytes(b);
-        }
-        dropBytes(old);
         onVersionPersisted(user, guid, false);   // queues the policy renditions again; never throws
         return info(primary, true);
     }
@@ -677,13 +667,8 @@ public final class RenditionService {
             throw new PrimaryRenditionException();
         }
         VersionableObject owner = (VersionableObject) user.getObjectFromGuid(ownerGuid(user, contentId));
-        try {
-            row.delete();   // the bytes (a file store); a row that was never written has none
-        } catch (IOException | RuntimeException e) {
-            Log.util.error("the file of rendition %s was not removed: %s", row.getId(), e.getMessage());
-        }
         primary.getRenditions().remove(row);
-        user.delete(row);
+        user.delete(row);   // HITORRO-106: queues the bytes (a file store); they are removed after the commit
         user.searchDirty(owner.getGuid());
         AuditService.record(user, AuditEvent.RenditionDelete, owner, Map.of("format", format.getName(), "modifier", String.valueOf(mod)));
         user.commit();

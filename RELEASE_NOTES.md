@@ -1,5 +1,20 @@
 # Release notes
 
+## 4.9.0 (HITORRO-106)
+
+New
+- Deleting an object, version or rendition (and replacing the primary bytes) now deletes the content files of File
+  stores after the transaction commits. The files are queued in `pending_file_delete` in the delete's transaction, so a
+  failed file delete never fails or rolls back the delete and is retried (every reap, every real sweep,
+  `FileReaper.retryPending()`). A file that a Content row still names is kept (shared blobs).
+- A Content row is removed with the last version that uses it (previously it stayed forever), with its renditions.
+- `OrphanSweep.run(adminSession, delete)`: admin-only report (and, on request, deletion) of the files in File stores
+  that no row references; dry run by default, skips files younger than one hour, never leaves the store root.
+- `dms.removeorphanedfiles` works again, as a dry run of the sweep that writes `rm` lines.
+- New table `pending_file_delete` (created by the schema bootstrap on H2, PostgreSQL and MySQL).
+
+See docs/file-deletion-and-orphan-sweep.md and docs/adr/0005-file-deletion-outbox.md.
+
 ## 4.8.0 (HITORRO-102)
 
 New
