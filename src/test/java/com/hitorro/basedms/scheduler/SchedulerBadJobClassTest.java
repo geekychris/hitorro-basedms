@@ -7,6 +7,7 @@ import com.hitorro.util.startupframework.ServiceWrapper;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * HITORRO-107: scheduling a root task whose class cannot be loaded makes SchedulerService log
@@ -32,7 +33,33 @@ class SchedulerBadJobClassTest {
         JVS job = new JVS();
         job.set("class", "com.hitorro.example.jobs.RenamedAwayJob");
         job.set("scheduleseconds", "60");
-        String result = new SchedulerService().scheduleJob("stale", job);
+        java.util.List<String> errors = new java.util.concurrent.CopyOnWriteArrayList<>();
+        org.apache.log4j.AppenderSkeleton capture = new org.apache.log4j.AppenderSkeleton() {
+            @Override
+            protected void append(org.apache.log4j.spi.LoggingEvent e) {
+                if (e.getLevel().isGreaterOrEqual(org.apache.log4j.Level.ERROR)) {
+                    errors.add(e.getLoggerName() + ": " + e.getRenderedMessage());
+                }
+            }
+
+            @Override
+            public void close() {
+            }
+
+            @Override
+            public boolean requiresLayout() {
+                return false;
+            }
+        };
+        org.apache.log4j.Logger root = org.apache.log4j.Logger.getRootLogger();
+        root.addAppender(capture);
+        String result;
+        try {
+            result = new SchedulerService().scheduleJob("stale", job);
+        } finally {
+            root.removeAppender(capture);
+        }
         assertNull(result, "stale job entry reported as error: " + result);
+        assertTrue(errors.isEmpty(), "ERROR lines logged for a stale job entry: " + errors);
     }
 }
