@@ -51,7 +51,8 @@ class QueryPathGuardTest {
                     "ContainmentService.java", "containment rows and lock owners are structure bookkeeping, checked against the parent the caller may change",
                     "StructureResolver.java", "resolution reads every row and version so that the order is clear, then judges each node by the caller's level",
                     "AssemblyService.java", "assembly rows are read whole; each node is judged by the caller's level, and the delete guard must see every reference",
-                    "LifecycleService.java", "lifecycle definitions are configuration, not protected data"),
+                    "LifecycleService.java", "lifecycle definitions are configuration, not protected data",
+                    "SearchIndexer.java", "the search re-index reads every head version whatever the principal may see; searches re-check ACLs on the caller's session"),
             "withoutAccessFilter", pairs(
                     "DMSSession.java", "defines it",
                     "VersionTree.java", "branch children are read whatever the principal may see",
@@ -86,6 +87,7 @@ class QueryPathGuardTest {
                     Map.entry("Phase2Migration.java", "phase 2 data migration"),
                     Map.entry("FolderMigration.java", "phase 3 folder migration"),
                     Map.entry("FormatBackfillCommand.java", "operator command that sets the format of contents"),
+                    Map.entry("SearchIndexer.java", "post-commit and admin re-index read objects as the system; results are ACL-checked on the caller's session at query time"),
                     Map.entry("AclBackfillCommand.java", "operator command that gives objects without an ACL the default ACL")));
 
     /** deprecated since 4.2.0: the constraint is pasted into the query text */

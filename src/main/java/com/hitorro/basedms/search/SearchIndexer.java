@@ -146,8 +146,7 @@ public final class SearchIndexer {
                 DMSSession s = ((DMSSessionFactory) DMSSessionFactory.getFactory()).getSystemSession();
                 try {
                     List<VersionableObject> batch = s.createUnsecuredQuery(
-                            "from VersionableObject s where s.nextVersion is null and s.id > :last "
-                                    + "and type(s) in (Document, Folder, Container) order by s.id", VersionableObject.class)
+                            "from VersionableObject s where s.nextVersion is null and s.id > :last and type(s) in (Document, Folder, Container) order by s.id", VersionableObject.class)
                             .setParameter("last", last).setMaxResults(Batch).list();
                     if (batch.isEmpty()) {
                         break;
