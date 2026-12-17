@@ -24,6 +24,7 @@ package com.hitorro.basedms.folder;
 import com.hitorro.base.objects.AclLevel;
 import com.hitorro.base.objects.AuditEvent;
 import com.hitorro.base.objects.Container;
+import com.hitorro.base.objects.Document;
 import com.hitorro.base.objects.ExtendedPermit;
 import com.hitorro.base.objects.Folder;
 import com.hitorro.base.objects.VersionableObject;
@@ -362,9 +363,19 @@ public final class FolderService {
                     .setFirstResult((int) objectOffset).setMaxResults(room).list();
             if (!ids.isEmpty()) {
                 Map<Long, VersionableObject> byId = new HashMap<>();
-                for (VersionableObject o : s.createQuery("from VersionableObject v where v.id in :ids", VersionableObject.class)
+                // documents are the common case: load them as Document (versionable_object + document + post only)
+                for (VersionableObject o : s.createQuery("from Document d where d.id in :ids", Document.class)
                         .setParameter("ids", ids).list()) {
                     byId.put(o.getId(), o);
+                }
+                // anything else (user, workflow item, ...) is rare in a folder: one polymorphic load by primary key
+                List<Long> rest = new ArrayList<>(ids);
+                rest.removeAll(byId.keySet());
+                if (!rest.isEmpty()) {
+                    for (VersionableObject o : s.createQuery("from VersionableObject v where v.id in :ids", VersionableObject.class)
+                            .setParameter("ids", rest).list()) {
+                        byId.put(o.getId(), o);
+                    }
                 }
                 for (Long oid : ids) {
                     VersionableObject o = byId.get(oid);

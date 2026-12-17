@@ -60,7 +60,7 @@ class FolderListingJitPostgresTest extends FolderTestBase {
         SQL.clear();
         FolderService.listChildren(s, f, 0, 200);
         List<String> listing = SQL.stream().filter(q -> q.toLowerCase().startsWith("select")
-                && q.toLowerCase().contains("order by") && q.toLowerCase().contains("from versionable_object")).toList();
+                && q.toLowerCase().contains("versionable_object")).toList();
         assertFalse(listing.isEmpty(), "the listing's object query was not captured: " + SQL);
         long id = f.getId();
         s.rollbackAndClose();
@@ -69,7 +69,7 @@ class FolderListingJitPostgresTest extends FolderTestBase {
             for (String q : listing) {
                 int joins = q.toLowerCase().split("\\bjoin\\b", -1).length - 1;
                 assertTrue(joins <= 4, "folder listing joins " + joins + " tables, not just what the DTOs need: " + q);
-                String literal = q.replace("?", Long.toString(id));
+                String literal = q.replace("?", Long.toString(id)); // every parameter (folder id, page ids) as a number
                 try (ResultSet rs = st.executeQuery("explain (format json) " + literal)) {
                     rs.next();
                     Matcher m = Pattern.compile("\"Total Cost\":\\s*([0-9.eE+]+)").matcher(rs.getString(1));
