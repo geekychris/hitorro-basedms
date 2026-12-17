@@ -10,13 +10,25 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * HITORRO-107: scheduling a root task whose class cannot be loaded makes SchedulerService log
- * "Job has bad jobclass" at ERROR. Startup must not log errors, so a stale job entry has to be
- * tolerated (skipped with a warning) rather than reported as an error.
+ * HITORRO-107: scheduling a root task whose class cannot be used as a job made SchedulerService log
+ * "Job has bad jobclass" at ERROR on every startup. The stock config's "logpurger" root task names
+ * com.hitorro.util.core.events.EventSchedulerJob, which still exists but is no longer an org.quartz.Job.
+ * Such a stale entry is skipped with a WARN that names the class, and nothing is logged at ERROR.
  */
 class SchedulerBadJobClassTest {
     @Test
-    void staleRootTaskDoesNotReturnBadJobClassError() throws Exception {
+    void missingJobClassIsSkippedWithAWarningNotAnError() throws Exception {
+        // a class that was renamed or removed
+        assertSkippedWithWarning("com.hitorro.example.jobs.RenamedAwayJob");
+    }
+
+    @Test
+    void jobClassThatIsNotAQuartzJobIsSkippedWithAWarningNotAnError() throws Exception {
+        // the live case (the stock "logpurger" root task): the class loads but is not an org.quartz.Job
+        assertSkippedWithWarning("com.hitorro.util.core.events.EventSchedulerJob");
+    }
+
+    private static void assertSkippedWithWarning(String jobClass) throws Exception {
         ServiceContext sc = new ServiceContext();
         ServiceContext.setServiceContext(sc);
         sc.addModule(JobService.class.getName());
@@ -31,14 +43,17 @@ class SchedulerBadJobClassTest {
         fi.setBoolean(w, true);
 
         JVS job = new JVS();
-        job.set("class", "com.hitorro.example.jobs.RenamedAwayJob");
+        job.set("class", jobClass);
         job.set("scheduleseconds", "60");
         java.util.List<String> errors = new java.util.concurrent.CopyOnWriteArrayList<>();
+        java.util.List<String> warnings = new java.util.concurrent.CopyOnWriteArrayList<>();
         org.apache.log4j.AppenderSkeleton capture = new org.apache.log4j.AppenderSkeleton() {
             @Override
             protected void append(org.apache.log4j.spi.LoggingEvent e) {
                 if (e.getLevel().isGreaterOrEqual(org.apache.log4j.Level.ERROR)) {
                     errors.add(e.getLoggerName() + ": " + e.getRenderedMessage());
+                } else if (e.getLevel().equals(org.apache.log4j.Level.WARN)) {
+                    warnings.add(e.getLoggerName() + ": " + e.getRenderedMessage());
                 }
             }
 
@@ -61,5 +76,7 @@ class SchedulerBadJobClassTest {
         }
         assertNull(result, "stale job entry reported as error: " + result);
         assertTrue(errors.isEmpty(), "ERROR lines logged for a stale job entry: " + errors);
+        assertTrue(warnings.stream().anyMatch(m -> m.contains("'stale'") && m.contains(jobClass)),
+                "no WARN naming the skipped job and its class: " + warnings);
     }
 }
