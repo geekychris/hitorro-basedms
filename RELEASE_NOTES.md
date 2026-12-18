@@ -1,5 +1,14 @@
 # Release notes
 
+## 4.9.1 (HITORRO-107)
+
+Fixed
+- Startup no longer logs `scheduler ERROR: Job has bad jobclass: com.hitorro.util.core.events.EventSchedulerJob`.
+  A root task whose class is missing or is not an `org.quartz.Job` (the stock `logpurger` entry names
+  `EventSchedulerJob`, which stopped being a Quartz job when it moved to hitorro-core) is skipped with a WARN that
+  names the job and the class. Nothing is lost: `SchedulerService` does not schedule config-defined jobs (its trigger
+  building is disabled), so that entry never ran.
+
 ## 4.9.0 (HITORRO-106)
 
 New
