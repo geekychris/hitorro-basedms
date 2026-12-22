@@ -1,11 +1,13 @@
 package com.hitorro.base.objects;
 
 import com.hitorro.basedms.session.DMSSession;
+import com.hitorro.basedms.session.DMSSessionFactory;
 import com.hitorro.basedms.session.TestSessionFactory;
 import com.hitorro.basedms.transformer.debugcommand.DumpWorkflowTranscodeQueue;
 import com.hitorro.basedms.workflow.OutstandingWorkflowItem;
 import com.hitorro.basedms.workflow.WorkFlowItem;
 import com.hitorro.basedms.workflow.WorkFlowItemEntry;
+import com.hitorro.util.typesystem.BaseSessionFactory;
 import org.hibernate.SessionFactory;
 import org.hibernate.cfg.Configuration;
 import org.junit.jupiter.api.AfterAll;
@@ -60,6 +62,8 @@ class DmsSchemaTest {
 
     @BeforeAll
     void open() {
+        // workflowQueueGuids goes through the registered factory: register it here, not by test class order
+        BaseSessionFactory.setFactory(new DMSSessionFactory());
         sessionFactory = openDatabase();
         previousDefault = TestSessionFactory.useAsDefault(sessionFactory);
     }
